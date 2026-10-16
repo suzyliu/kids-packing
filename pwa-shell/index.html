@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6f5e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<title>Kids Packing (shell)</title>
+<style>
+  :root { --bg:#f3f1ec; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e2dfd8; --acc:#2f6f5e; --acc2:#e8f1ee; }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body { background:var(--bg); color:var(--ink); font:16px/1.35 system-ui,sans-serif; display:flex; flex-direction:column; }
+  header { padding:calc(env(safe-area-inset-top) + 16px) 18px 8px; }
+  h1 { font-size:22px; margin:0; }
+  main { flex:1; overflow:auto; padding:0 16px 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .mute { color:var(--mute); font-size:14px; }
+  .btn { border:0; border-radius:12px; padding:12px 16px; font-size:16px; font-weight:600; background:var(--acc); color:#fff; cursor:pointer; }
+  .btn.ghost { background:var(--acc2); color:var(--acc); }
+  nav { display:flex; border-top:1px solid var(--line); background:var(--card); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { flex:1; border:0; background:none; padding:12px 0 14px; font-size:14px; color:var(--mute); cursor:pointer; }
+  nav button.on { color:var(--acc); font-weight:700; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:20px; font-size:13px; background:var(--acc2); color:var(--acc); }
+  .pill.off { background:#fbe6d8; color:#c2571a; }
+</style>
+</head>
+<body>
+<header><h1 id="title">Home</h1></header>
+<main id="view"></main>
+<nav id="tabs"></nav>
+<script>
+// Persistence test: a counter kept in localStorage, survives reloads and offline starts.
+const get = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (_) { return d; } };
+const set = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+const TABS = ['Home', 'Templates', 'Kids', 'More'];
+let tab = get('tab', 'Home'), deferred = null;
+
+function status() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  return { online: navigator.onLine, standalone, sw: 'serviceWorker' in navigator && !!navigator.serviceWorker.controller };
+}
+function render() {
+  document.getElementById('title').textContent = tab;
+  document.getElementById('tabs').innerHTML = TABS.map(t => `<button class="${t===tab?'on':''}" data-t="${t}">${t}</button>`).join('');
+  const s = status(), n = Number(get('taps', 0));
+  let body = '';
+  if (tab === 'Home') {
+    body = `<div class="card"><b>Installability / offline check</b><p class="mute">Shell only. No real features yet.</p>
+      <p>Network: <span class="pill ${s.online?'':'off'}">${s.online?'online':'offline'}</span><br>
+      Service worker controlling page: <span class="pill ${s.sw?'':'off'}">${s.sw?'yes':'not yet (reload once)'}</span><br>
+      Running installed: <span class="pill ${s.standalone?'':'off'}">${s.standalone?'yes':'no (browser tab)'}</span></p>
+      ${deferred ? '<button class="btn" id="install">Install app</button>' : ''}</div>
+      <div class="card"><b>Storage check</b><p class="mute">Tap, close the app, go offline, reopen. The number should still be there.</p>
+      <p style="font-size:28px;margin:6px 0">${n}</p><button class="btn ghost" id="tap">+1</button></div>`;
+  } else {
+    body = `<div class="card mute">${tab} (stub)</div>`;
+  }
+  document.getElementById('view').innerHTML = body;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-t]');
+  if (t) { tab = t.dataset.t; set('tab', tab); render(); }
+  if (e.target.id === 'tap') { set('taps', Number(get('taps', 0)) + 1); render(); }
+  if (e.target.id === 'install' && deferred) { deferred.prompt(); deferred = null; render(); }
+});
+addEventListener('online', render); addEventListener('offline', render);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; render(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(render).catch(() => {});
+render();
+</script>
+</body>
+</html>

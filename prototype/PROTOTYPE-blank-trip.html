@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE - starting a blank Trip (throwaway)</title>
+<!--
+  PROTOTYPE, throwaway. Question: on the Launcher (first-screen variant C), how does a parent start a Trip with no Template?
+  A = "Blank Trip" tile at the end of the Template tiles
+  B = Small "Start from scratch" text link under the tiles
+  C = One "+ New Trip" button; the sheet lists Templates and a "No Template" row
+  Switch with the bottom bar, <- / -> keys, or ?variant=A|B|C. Data is in memory only.
+-->
+<style>
+  :root { --bg:#f3f1ec; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e2dfd8; --acc:#2f6f5e; --acc2:#e8f1ee; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#d9d6cf; font:16px/1.35 system-ui,sans-serif; color:var(--ink); }
+  #stage { display:flex; justify-content:center; padding:16px 0 90px; }
+  #phone { width:390px; max-width:100%; height:760px; background:var(--bg); border-radius:22px; box-shadow:0 8px 30px #0003; position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  .hdr { padding:16px 18px 10px; display:flex; align-items:center; gap:10px; }
+  .hdr h1 { font-size:22px; margin:0; flex:1; }
+  .back { border:0; background:none; font-size:22px; padding:4px 8px; cursor:pointer; }
+  .body { flex:1; overflow:auto; padding:0 16px 16px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; border:1px solid var(--line); }
+  .mute { color:var(--mute); font-size:14px; }
+  .btn { display:block; width:100%; border:0; border-radius:14px; padding:15px; font-size:17px; font-weight:600; background:var(--acc); color:#fff; cursor:pointer; }
+  .btn.ghost { background:var(--acc2); color:var(--acc); }
+  .row { display:flex; align-items:center; gap:10px; padding:11px 0; border-top:1px solid var(--line); cursor:pointer; }
+  .row:first-child { border-top:0; }
+  .grow { flex:1; }
+  .grp { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 2px 4px; }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 12px; text-align:left; cursor:pointer; min-height:96px; font-size:17px; font-weight:600; }
+  .tile small { display:block; font-weight:400; color:var(--mute); margin-top:6px; font-size:14px; }
+  .tile.blank { border-style:dashed; background:transparent; color:var(--acc); }
+  .link { background:none; border:0; color:var(--acc); font-size:15px; text-decoration:underline; padding:14px 2px; cursor:pointer; display:block; margin:6px auto 0; }
+  .chip { display:inline-flex; gap:6px; padding:8px 12px; border:1px solid var(--line); border-radius:20px; background:#fff; margin:0 6px 6px 0; cursor:pointer; }
+  .chip.on { background:var(--acc2); border-color:var(--acc); color:var(--acc); font-weight:600; }
+  .sheetbg { position:absolute; inset:0; background:#0006; display:flex; align-items:flex-end; }
+  .sheet { background:var(--bg); width:100%; border-radius:20px 20px 0 0; padding:18px 18px 22px; }
+  .sheet h2 { margin:0 0 10px; font-size:19px; }
+  input[type=number] { font:inherit; width:90px; padding:8px; border:1px solid var(--line); border-radius:8px; }
+  .line { display:flex; align-items:center; gap:12px; padding:13px 4px; border-top:1px solid var(--line); font-size:17px; }
+  .empty { text-align:center; padding:50px 10px; }
+  #switcher { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:#111; color:#fff; border-radius:30px; padding:8px 14px; display:flex; gap:12px; align-items:center; z-index:99; font-size:14px; white-space:nowrap; }
+  #switcher button { background:#333; color:#fff; border:0; border-radius:50%; width:30px; height:30px; font-size:16px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="phone"></div></div>
+<div id="switcher"><button id="prev">&larr;</button><b id="vlabel"></b><button id="next">&rarr;</button>
+  <label style="border-left:1px solid #555;padding-left:12px;cursor:pointer"><input type="checkbox" id="hasOpen" checked> Open Trip exists</label></div>
+
+<script>
+const kids = [{ id:'mia', name:'Mia' }, { id:'leo', name:'Leo' }];
+const templates = [
+  { id:'day',  name:'Day out',      days:0.5, items:9 },
+  { id:'wknd', name:'Weekend away', days:2,   items:24 },
+  { id:'beach',name:'Beach day',    days:1,   items:15 },
+  { id:'gran', name:'Grandparents', days:3,   items:19 },
+];
+const S = { variant:'A', screen:'home', sheet:null, pick:null, days:1, kidsOn:{mia:true, leo:true},
+  trip:{ name:'Beach weekend', days:2, blank:false, kids:'Mia, Leo', packed:7, total:12 }, done:[{ name:'Zoo visit', days:1, packed:11, total:11 }] };
+const bar = t => `<div style="height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0 4px"><i style="display:block;height:100%;width:${t.total ? Math.round(100*t.packed/t.total) : 0}%;background:var(--acc)"></i></div>`;
+const $ = s => document.querySelector(s);
+const phone = $('#phone');
+const dayText = d => d === 0.5 ? 'half a day' : d === 1 ? '1 day' : d + ' days';
+
+function tilesFor(v) {
+  return templates.map(t => `<button class="tile" data-pick="${t.id}">${t.name}<small>${dayText(t.days)} &middot; ${t.items} Items</small></button>`).join('')
+    + (v === 'A' ? `<button class="tile blank" data-pick="blank">+ Blank Trip<small>Pick Items yourself</small></button>` : '');
+}
+function launcher() {
+  return `<div class="hdr"><h1>Where to?</h1></div><div class="body">
+    ${S.variant === 'C'
+      ? `<button class="btn" data-act="newtrip" style="margin-bottom:6px">+ New Trip</button><div class="grp">Recent Templates</div>`
+      : `<div class="mute" style="margin:0 2px 10px">Start a Trip from a Template</div>`}
+    <div class="tiles">${tilesFor(S.variant)}</div>
+    ${S.variant === 'B' ? `<button class="link" data-pick="blank">Start from scratch (no Template)</button>` : ''}
+    ${S.trip ? `<div class="grp">Resume</div><div class="card" data-act="open" style="cursor:pointer"><b>${S.trip.name}</b><div class="mute">${dayText(S.trip.days)} &middot; ${S.trip.kids}</div>${bar(S.trip)}<div class="mute">${S.trip.packed} of ${S.trip.total} packed</div></div>` : ''}
+    ${S.done.length ? `<div class="grp">Recent</div><div class="card" style="padding:2px 14px">${S.done.map(d => `<div class="row" style="cursor:default"><div class="grow"><b>${d.name}</b><div class="mute">Done &middot; ${d.packed}/${d.total} packed</div></div></div>`).join('')}</div>` : ''}
+  </div>`;
+}
+function sheet() {
+  const blank = S.pick === 'blank', t = templates.find(x => x.id === S.pick);
+  if (S.variant === 'C' && !S.pick) {
+    return `<div class="sheetbg"><div class="sheet"><h2>New Trip</h2>
+      ${templates.map(x => `<div class="row" data-pick="${x.id}"><div class="grow"><b>${x.name}</b><div class="mute">${dayText(x.days)} &middot; ${x.items} Items</div></div>&rsaquo;</div>`).join('')}
+      <div class="row" data-pick="blank"><div class="grow"><b>No Template</b><div class="mute">Start empty and add Items</div></div>&rsaquo;</div>
+      <button class="btn ghost" style="margin-top:10px" data-act="close">Cancel</button></div></div>`;
+  }
+  return `<div class="sheetbg"><div class="sheet"><h2>${blank ? 'Blank Trip' : 'New Trip from ' + t.name}</h2>
+    <div class="mute">Length in days</div>
+    <input type="number" id="days" min="0.25" step="0.25" value="${S.days}">
+    <div class="mute" style="margin:12px 0 4px">Kids going</div>
+    <div>${kids.map(k => `<span class="chip ${S.kidsOn[k.id]?'on':''}" data-kid="${k.id}">${S.kidsOn[k.id]?'&#10003; ':''}${k.name}</span>`).join('')}</div>
+    ${S.trip ? `<div class="card" style="margin:14px 0 0;background:#fff3d6;border-color:#ecd48a"><b>${S.trip.name}</b> is still being packed (${S.trip.packed} of ${S.trip.total} packed).<div class="mute" style="color:#6b5a1c">Starting this Trip marks it Done. It stays in Recent as read-only history, ticks included.</div></div>` : ''}
+    <button class="btn" style="margin-top:14px" data-act="create">${S.trip ? 'Mark ' + S.trip.name + ' Done and start' : 'Create Trip'}</button>
+    <button class="btn ghost" style="margin-top:10px" data-act="close">Cancel</button></div></div>`;
+}
+function tripView() {
+  const t = S.trip;
+  return `<div class="hdr"><button class="back" data-act="home">&lsaquo;</button><h1>${t.name}</h1></div><div class="body">
+    <div class="mute" style="margin:0 2px 8px">${dayText(t.days)} &middot; ${t.kids}</div>
+    ${t.blank ? `<div class="card empty"><b>Nothing to pack yet</b><div class="mute" style="margin:6px 0 14px">Add Items from your Catalog.</div><button class="btn">+ Add Items</button><div class="mute" style="margin-top:12px">When you are done, "Save as Template" keeps this list for next time.</div></div>`
+      : `<div class="card" style="padding:2px 12px"><label class="line"><input type="checkbox"> Nappies &times;3</label><label class="line"><input type="checkbox"> Wipes &times;1</label></div>`}
+  </div>`;
+}
+const NAMES = { A:'Blank tile', B:'Scratch link', C:'+ New Trip sheet' };
+function render() {
+  let v = S.screen === 'trip' ? tripView() : launcher();
+  phone.innerHTML = v + (S.sheet ? sheet() : '');
+  $('#vlabel').textContent = S.variant + ' (' + NAMES[S.variant] + ')';
+}
+phone.addEventListener('click', e => {
+  const n = $('#days'); if (n) S.days = parseFloat(n.value) || S.days;
+  const t = e.target.closest('[data-act],[data-pick],[data-kid]'); if (!t) return;
+  const d = t.dataset;
+  if (d.pick) { S.pick = d.pick; S.sheet = true; const tp = templates.find(x => x.id === d.pick); S.days = tp ? tp.days : 1; }
+  else if (d.kid) S.kidsOn[d.kid] = !S.kidsOn[d.kid];
+  else if (d.act === 'newtrip') { S.sheet = true; S.pick = null; }
+  else if (d.act === 'close') { S.sheet = null; S.pick = null; }
+  else if (d.act === 'create') {
+    const tp = templates.find(x => x.id === S.pick), blank = S.pick === 'blank';
+    if (S.trip) { S.done.unshift({ name:S.trip.name, days:S.trip.days, packed:S.trip.packed, total:S.trip.total }); $('#hasOpen').checked = true; }
+    S.trip = { name: blank ? 'One-off trip' : tp.name, days:S.days, blank, kids:kids.filter(k => S.kidsOn[k.id]).map(k => k.name).join(', '), packed:0, total: blank ? 0 : 8 };
+    S.sheet = null; S.pick = null; S.screen = 'trip';
+  }
+  else if (d.act === 'open') S.screen = 'trip';
+  else if (d.act === 'home') S.screen = 'home';
+  render();
+});
+function setVariant(v) {
+  S.variant = v; S.screen = 'home'; S.sheet = null; S.pick = null;
+  try { const u = new URL(location.href); u.searchParams.set('variant', v); history.replaceState(null, '', u); } catch (_) {}
+  render();
+}
+const cycle = n => { const ks = ['A','B','C']; setVariant(ks[(ks.indexOf(S.variant) + n + 3) % 3]); };
+$('#prev').onclick = () => cycle(-1); $('#next').onclick = () => cycle(1);
+document.addEventListener('keydown', e => {
+  if (/INPUT/.test(document.activeElement.tagName)) return;
+  if (e.key === 'ArrowLeft') cycle(-1); if (e.key === 'ArrowRight') cycle(1);
+});
+$('#hasOpen').addEventListener('change', e => {
+  S.trip = e.target.checked ? { name:'Beach weekend', days:2, blank:false, kids:'Mia, Leo', packed:7, total:12 } : null;
+  S.screen = 'home'; S.sheet = null; S.pick = null; render();
+});
+const q = new URLSearchParams(location.search).get('variant');
+setVariant(['A','B','C'].includes(q) ? q : 'A');
+</script>
+</body>
+</html>

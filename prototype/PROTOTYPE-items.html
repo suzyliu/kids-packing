@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE - Item catalog vs free text</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#222; --muted:#6b6b66; --line:#e2e0d8; --accent:#2f7d6d; --warn:#b4472b; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui,sans-serif; max-width:760px; margin-inline:auto; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:20px 0 8px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .banner { background:#fff3d6; border:1px solid #ecd48a; padding:8px 12px; border-radius:8px; font-size:14px; margin-bottom:12px; }
+  .question { border-left:3px solid var(--accent); padding:4px 12px; margin:12px 0; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .note { padding:8px 12px; border-radius:8px; background:#e6f2ef; border:1px solid #b9d9d1; margin:10px 0; }
+  .note.bad { background:#fbe9e4; border-color:#e8b9ac; color:var(--warn); }
+  button { font:inherit; padding:8px 12px; border:1px solid var(--accent); background:#fff; color:var(--accent); border-radius:8px; cursor:pointer; margin:2px 4px 2px 0; }
+  button.primary, .tabs button.on { background:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.step { display:block; width:100%; text-align:left; }
+  button.step.done { background:#e6f2ef; }
+  select, input { font:inherit; padding:7px; border:1px solid var(--line); border-radius:8px; max-width:100%; }
+  input[type=number] { width:80px; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); }
+  .tag { font-size:12px; color:var(--muted); }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; }
+  ul { margin:4px 0; padding-left:20px; }
+</style>
+</head>
+<body>
+
+<div class="banner">PROTOTYPE - throwaway. Nothing is saved; refresh to reset.</div>
+<h1>Item catalog or free-text items?</h1>
+<div class="question">
+  <b>Question this answers:</b> Which feels better for a parent in a hurry: picking from a <b>catalog</b> of reusable Items (each with a quantity Rule), or typing <b>free-text</b> lines into each Trip and Template? Run the same four situations in both modes and compare.
+  <br><span class="tag">Assumptions: one parent, two Kids, quantity Rules as already settled (fixed, or per day rounded up). Free-text lines have a plain number only and no Rule.</span>
+</div>
+
+<div class="tabs" id="modes"></div>
+<div id="note"></div>
+
+<h2>Same situation, both modes</h2>
+<div class="tabs" id="tabs"></div>
+<div class="card" id="scenario"></div>
+
+<h2>Current state</h2>
+<div id="state"></div>
+
+<h2>Free play</h2>
+<div class="card" id="free"></div>
+
+<script>
+/* ============ PURE MODEL (liftable; no DOM below until the PAGE section) ============ */
+const Core = (() => {
+  const clone = o => JSON.parse(JSON.stringify(o));
+  // "Nappy", "nappies " and "NAPPIES" all look alike to a parent
+  const norm = n => n.trim().toLowerCase().replace(/ies$/, 'y').replace(/s$/, '');
+
+  function initial(mode) {
+    const catalog = [
+      { id:'nappies', name:'Nappies',    scope:'perKid', rule:{ type:'perDay', rate:6 } },
+      { id:'outfit',  name:'Spare outfit', scope:'perKid', rule:{ type:'fixed', n:1 } },
+      { id:'wipes',   name:'Wet wipes',  scope:'shared', rule:{ type:'fixed', n:1 } },
+    ];
+    // In free-text mode a Template keeps plain entries (name + scope + number) instead of pointing at catalog Items.
+    const free = [
+      { name:'Nappies', scope:'perKid', qty:3 }, { name:'Spare outfit', scope:'perKid', qty:1 }, { name:'Wet wipes', scope:'shared', qty:1 },
+    ];
+    const mk = (id, name, days, ids, fq) => ({ id, name, days, itemIds:ids,
+      entries: free.filter((e, i) => fq.includes(i)).map(e => ({ ...e, qty: id === 'mealout' && e.name === 'Nappies' ? 2 : e.qty })) });
+    return {
+      mode, seq:1, note:null, bad:false,
+      kids:[{ id:'mia', name:'Mia' }, { id:'leo', name:'Leo' }],
+      catalog: mode === 'catalog' ? catalog : [],
+      templates:[ mk('playground', 'Half-day playground', 0.5, ['nappies','outfit','wipes'], [0,1,2]),
+                  mk('mealout',    'Meal out',            0.25, ['nappies','wipes'], [0,2]) ],
+      trips:[], selected:null,
+    };
+  }
+
+  const cat  = (s, id) => s.catalog.find(i => i.id === id);
+  const trip = s => s.trips.find(t => t.id === s.selected);
+  const nameOf = (s, l) => l.itemId ? cat(s, l.itemId).name : l.name;
+  const qtyFromRule = (rule, days) => rule.type === 'fixed' ? rule.n : Math.ceil(rule.rate * days - 1e-9);
+  const ruleText = r => r.type === 'fixed' ? r.n + ' fixed' : r.rate + ' per day';
+
+  function fail(s, msg) { s.note = 'Refused: ' + msg; s.bad = true; return s; }
+  function ok(s, msg)   { s.note = msg; s.bad = false; return s; }
+  function pushLine(s, t, base) { t.lines.push({ id:'l' + (s.seq++), kidId:null, ...base }); }
+
+  function reduce(prev, a) {
+    const s = clone(prev);
+    switch (a.type) {
+      case 'start': return initial(a.mode);
+
+      case 'createTrip': {
+        const tpl = s.templates.find(x => x.id === a.templateId);
+        const t = { id:'t' + (s.seq++), name:a.name || tpl.name, days:tpl.days, lines:[] };
+        const kids = s.kids.map(k => k.id);
+        if (s.mode === 'catalog') {
+          for (const iid of tpl.itemIds) { const it = cat(s, iid), q = qtyFromRule(it.rule, t.days);
+            if (it.scope === 'shared') pushLine(s, t, { itemId:iid, qty:q });
+            else for (const k of kids) pushLine(s, t, { itemId:iid, kidId:k, qty:q }); }
+        } else {
+          for (const e of tpl.entries) {
+            if (e.scope === 'shared') pushLine(s, t, { name:e.name, qty:e.qty });
+            else for (const k of kids) pushLine(s, t, { name:e.name, kidId:k, qty:e.qty });
+          }
+        }
+        s.trips.push(t); s.selected = t.id;
+        return ok(s, 'Created Trip "' + t.name + '" with ' + t.lines.length + ' lines.');
+      }
+      case 'select': s.selected = s.trips.find(x => x.name === a.tripName).id; return ok(s, 'Switched Trip.');
+
+      case 'addNew': {   // a brand new thing the parent just thought of, typed mid-Trip
+        const t = trip(s); if (!t) return fail(s, 'no Trip selected.');
+        const name = a.name.trim(); if (!name) return fail(s, 'type a name first.');
+        const kids = a.scope === 'shared' ? [null] : s.kids.map(k => k.id);
+        if (s.mode === 'catalog') {
+          const dup = s.catalog.find(i => norm(i.name) === norm(name));
+          if (dup) return fail(s, '"' + name + '" looks like "' + dup.name + '", which is already in the catalog. Add that one instead.');
+          const it = { id:'i' + (s.seq++), name, scope:a.scope, rule:a.rule };
+          s.catalog.push(it);
+          for (const k of kids) pushLine(s, t, { itemId:it.id, kidId:k, qty:qtyFromRule(it.rule, t.days) });
+          return ok(s, 'Added "' + name + '" to the catalog with the rule ' + ruleText(it.rule) + ', and to this Trip. It is ready to reuse anywhere.');
+        }
+        for (const k of kids) pushLine(s, t, { name, kidId:k, qty:a.qty });
+        const twin = t.lines.filter(l => norm(l.name || '') === norm(name)).length > kids.length;
+        return ok(s, 'Added "' + name + '" x ' + a.qty + ' to this Trip only.' + (twin ? ' Note: there are now two similar-looking lines.' : ''));
+      }
+      case 'addExisting': {
+        const t = trip(s), it = cat(s, a.itemId);
+        for (const k of (it.scope === 'shared' ? [null] : s.kids.map(k => k.id))) pushLine(s, t, { itemId:it.id, kidId:k, qty:qtyFromRule(it.rule, t.days) });
+        return ok(s, 'Added "' + it.name + '" from the catalog.');
+      }
+      case 'rename': {   // catalog mode: one place
+        const it = s.catalog.find(i => norm(i.name) === norm(a.from));
+        if (!it) return fail(s, 'no catalog Item called "' + a.from + '".');
+        it.name = a.to; return ok(s, 'Renamed to "' + a.to + '". Every Template and Trip that uses it shows the new name.');
+      }
+      case 'renameTripLines': {   // free-text mode: only this Trip
+        const t = trip(s); let n = 0;
+        for (const l of t.lines) if (l.name === a.from) { l.name = a.to; n++; }
+        return ok(s, 'Renamed ' + n + ' lines on this Trip only. Templates and other Trips still say "' + a.from + '".');
+      }
+      case 'renameTemplateEntry': {
+        const tpl = s.templates.find(x => x.id === a.templateId); let n = 0;
+        for (const e of tpl.entries) if (e.name === a.from) { e.name = a.to; n++; }
+        return ok(s, 'Renamed ' + n + ' entry in Template "' + tpl.name + '". Other Templates and Trips still say "' + a.from + '".');
+      }
+      case 'setDays': {
+        const t = trip(s); t.days = a.days;
+        if (s.mode === 'free') return ok(s, 'Length is now ' + a.days + ' day. Free-text quantities do not know about length, so every number stayed the same.');
+        let n = 0; for (const l of t.lines) { const q = qtyFromRule(cat(s, l.itemId).rule, a.days); if (q !== l.qty) { l.qty = q; n++; } }
+        return ok(s, 'Length is now ' + a.days + ' day. Recalculated ' + n + ' lines from their Rules.');
+      }
+      case 'editQty': {
+        const t = trip(s), l = t.lines.find(x => nameOf(s, x) === a.name && x.kidId === (a.kidId || null));
+        l.qty = a.qty; return ok(s, 'Set ' + a.name + (a.kidId ? ' for ' + a.kidId : '') + ' to ' + a.qty + ' by hand.');
+      }
+    }
+    return s;
+  }
+  return { initial, reduce, trip, nameOf, ruleText };
+})();
+
+/* ============ PAGE (thin shell; throwaway) ============ */
+let S = Core.initial('catalog');
+let activeTab = null, progress = {};
+
+// Each scenario has the same situation, with steps that differ by mode (that is the point).
+const SCENARIOS = {
+  a: { title:'1. A new thing mid-trip', blurb:'You are packing for the playground and remember swim nappies. Watch how many decisions it takes to add them, and whether the count follows Trip length.',
+    steps: m => [
+      ['Create "Half-day playground"', {type:'createTrip', templateId:'playground'}],
+      m === 'catalog'
+        ? ['Add "Swim nappies" for each Kid, rule 2 per day', {type:'addNew', name:'Swim nappies', scope:'perKid', rule:{type:'perDay', rate:2}}]
+        : ['Add "Swim nappies" for each Kid, 1', {type:'addNew', name:'Swim nappies', scope:'perKid', qty:1}],
+      ['Stretch the Trip to 2 days', {type:'setDays', days:2}],
+    ]},
+  b: { title:'2. A near-duplicate', blurb:'You type "Nappy" when "Nappies" is already in use. Watch whether the app catches it.',
+    steps: m => [
+      ['Create "Half-day playground"', {type:'createTrip', templateId:'playground'}],
+      ['Add "Nappy"', m === 'catalog' ? {type:'addNew', name:'Nappy', scope:'perKid', rule:{type:'fixed', n:1}} : {type:'addNew', name:'Nappy', scope:'perKid', qty:1}],
+    ]},
+  c: { title:'3. Renaming', blurb:'"Wet wipes" should read "Baby wipes" from now on. Two Trips and two Templates use it. Count the steps.',
+    steps: m => m === 'catalog' ? [
+      ['Create "Half-day playground"', {type:'createTrip', templateId:'playground'}],
+      ['Create "Meal out"', {type:'createTrip', templateId:'mealout'}],
+      ['Rename "Wet wipes" to "Baby wipes" (once)', {type:'rename', from:'Wet wipes', to:'Baby wipes'}],
+    ] : [
+      ['Create "Half-day playground"', {type:'createTrip', templateId:'playground'}],
+      ['Create "Meal out"', {type:'createTrip', templateId:'mealout'}],
+      ['Rename on "Meal out" (this Trip)', {type:'renameTripLines', from:'Wet wipes', to:'Baby wipes'}],
+      ['Rename in the "Meal out" Template', {type:'renameTemplateEntry', templateId:'mealout', from:'Wet wipes', to:'Baby wipes'}],
+      ['Switch to "Half-day playground"', {type:'select', tripName:'Half-day playground'}],
+      ['Rename on "Half-day playground" (this Trip)', {type:'renameTripLines', from:'Wet wipes', to:'Baby wipes'}],
+      ['Rename in the "Half-day playground" Template', {type:'renameTemplateEntry', templateId:'playground', from:'Wet wipes', to:'Baby wipes'}],
+    ]},
+  d: { title:'4. A longer trip', blurb:'The same playground routine, but for 3 days. Watch how much typing it takes to get the right nappy count.',
+    steps: m => [
+      ['Create "Half-day playground"', {type:'createTrip', templateId:'playground'}],
+      ['Change the Trip length to 3 days', {type:'setDays', days:3}],
+      ...(m === 'free' ? [
+        ['Fix Mia\'s nappies by hand: 18', {type:'editQty', name:'Nappies', kidId:'mia', qty:18}],
+        ['Fix Leo\'s nappies by hand: 18', {type:'editQty', name:'Nappies', kidId:'leo', qty:18}],
+      ] : []),
+    ]},
+};
+
+const $ = id => document.getElementById(id);
+const esc = x => String(x).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dispatch = a => { S = Core.reduce(S, a); render(); };
+
+function setMode(m) { S = Core.reduce(S, {type:'start', mode:m}); progress = {}; render(); }
+function startScenario(k) { S = Core.initial(S.mode); activeTab = k; progress[k] = 0; render(); }
+function runStep(i) { progress[activeTab] = i + 1; dispatch(SCENARIOS[activeTab].steps(S.mode)[i][1]); }
+
+function renderTabs() {
+  $('modes').innerHTML = [['catalog','Mode A: Catalog of Items'],['free','Mode B: Free-text lines']].map(([m, label]) =>
+    `<button class="${S.mode===m?'on':''}" onclick="setMode('${m}')">${label}</button>`).join('');
+  $('tabs').innerHTML = Object.entries(SCENARIOS).map(([k, v]) =>
+    `<button class="${activeTab===k?'on':''}" onclick="startScenario('${k}')">${esc(v.title)}</button>`).join('');
+  const sc = SCENARIOS[activeTab];
+  if (!sc) { $('scenario').innerHTML = '<span class="tag">Pick a situation above. Switching mode resets everything, so run it once in each mode.</span>'; return; }
+  const p = progress[activeTab] || 0;
+  $('scenario').innerHTML = `<p>${esc(sc.blurb)}</p>` + sc.steps(S.mode).map((st, i) =>
+    `<button class="step ${i<p?'done':''}" ${i!==p?'disabled':''} onclick="runStep(${i})">${i+1}. ${esc(st[0])}</button>`).join('');
+}
+
+function renderState() {
+  const t = Core.trip(S);
+  let h = '';
+  if (S.mode === 'catalog') h += `<div class="card"><b>Catalog</b> <span class="tag">name - for whom - rule</span><ul>${S.catalog.map(i =>
+    `<li>${esc(i.name)} <span class="tag">- ${i.scope==='shared'?'shared':'each Kid'} - ${Core.ruleText(i.rule)}</span></li>`).join('')}</ul></div>`;
+  h += `<div class="card"><b>Templates</b><ul>${S.templates.map(x => `<li>${esc(x.name)} <span class="tag">(${x.days} day)</span><br><span class="tag">${
+    S.mode === 'catalog' ? x.itemIds.map(id => esc(S.catalog.find(i => i.id === id).name)).join(', ')
+                         : x.entries.map(e => esc(e.name) + ' x ' + e.qty).join(', ')}</span></li>`).join('')}</ul></div>`;
+  h += `<div class="card"><b>Trips</b> ` + (S.trips.length ? S.trips.map(x =>
+    `<button class="${x.id===S.selected?'primary':''}" onclick="dispatch({type:'select',tripName:'${esc(x.name)}'})">${esc(x.name)}</button>`).join('') : '<span class="tag">none yet</span>') + '</div>';
+  if (t) {
+    h += `<div class="card"><b>${esc(t.name)}</b> <span class="tag">${t.days} day</span>`;
+    for (const g of [...S.kids.map(k => ({ title:k.name, id:k.id })), { title:'Shared', id:null }]) {
+      const rows = t.lines.filter(l => l.kidId === g.id);
+      if (rows.length) h += `<table><tr><th colspan="2">${esc(g.title)}</th></tr>` + rows.map(l =>
+        `<tr><td>${esc(Core.nameOf(S, l))}</td><td>x ${l.qty}</td></tr>`).join('') + '</table>';
+    }
+    h += '</div>';
+  }
+  $('state').innerHTML = h;
+  $('note').innerHTML = S.note ? `<div class="note ${S.bad?'bad':''}"><b>What just happened:</b> ${esc(S.note)}</div>` : '';
+}
+
+function renderFree() {
+  const t = Core.trip(S);
+  if (!t) { $('free').innerHTML = '<span class="tag">Create a Trip with a walkthrough first (any walkthrough starts with that).</span>'; return; }
+  const q = S.mode === 'catalog'
+    ? `Rule: <select id="f_rt"><option value="perDay">per day</option><option value="fixed">fixed</option></select> <input id="f_n" type="number" min="1" value="1">`
+    : `Quantity: <input id="f_n" type="number" min="1" value="1">`;
+  $('free').innerHTML = `<b>Add something new to this Trip</b><br>
+    <input id="f_name" placeholder="Name"> <select id="f_scope"><option value="perKid">each Kid</option><option value="shared">shared</option></select> ${q}
+    <button class="primary" onclick="freeAdd()">Add</button><br>
+    Length: <input id="f_days" type="number" step="0.25" min="0.25" value="${t.days}"> <button onclick="dispatch({type:'setDays',days:+$('f_days').value})">Set length</button>`
+    + (S.mode === 'catalog' ? `<br>Reuse from catalog: <select id="f_item">${S.catalog.map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('')}</select>
+      <button onclick="dispatch({type:'addExisting',itemId:$('f_item').value})">Add</button>` : '');
+}
+function freeAdd() {
+  const n = +$('f_n').value;
+  dispatch({ type:'addNew', name:$('f_name').value, scope:$('f_scope').value,
+    ...(S.mode === 'catalog' ? { rule: $('f_rt').value === 'fixed' ? {type:'fixed', n} : {type:'perDay', rate:n} } : { qty:n }) });
+}
+
+function render() { renderTabs(); renderState(); renderFree(); }
+render();
+</script>
+</body>
+</html>

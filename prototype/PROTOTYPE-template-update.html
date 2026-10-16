@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE - updating a Template from a Trip</title>
+<style>
+  body { margin:0; padding:16px; background:#fafaf7; color:#222; font:16px/1.45 system-ui,sans-serif; max-width:820px; margin-inline:auto; }
+  .banner { background:#fff3d6; border:1px solid #ecd48a; padding:8px 12px; border-radius:8px; font-size:14px; margin-bottom:12px; }
+  .q { border-left:3px solid #2f7d6d; padding:4px 12px; margin:12px 0; }
+  .card { background:#fff; border:1px solid #e2e0d8; border-radius:10px; padding:12px; margin-bottom:10px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width:600px) { .cols { grid-template-columns:1fr; } }
+  h2 { font-size:14px; margin:14px 0 6px; text-transform:uppercase; letter-spacing:.04em; color:#6b6b66; }
+  button { font:inherit; padding:7px 11px; border:1px solid #2f7d6d; background:#fff; color:#2f7d6d; border-radius:8px; cursor:pointer; margin:2px 4px 2px 0; }
+  button.p { background:#2f7d6d; color:#fff; }
+  button.on { background:#e6f2ef; }
+  .tag { font-size:13px; color:#6b6b66; }
+  .gone { color:#b4472b; font-weight:600; }
+  .kept { color:#2f7d6d; font-weight:600; }
+  ul { margin:4px 0; padding-left:20px; }
+  .note { padding:8px 12px; border-radius:8px; background:#e6f2ef; border:1px solid #b9d9d1; margin:10px 0; }
+</style>
+</head>
+<body>
+<div class="banner">PROTOTYPE - throwaway. Nothing is saved; reload to reset.</div>
+<h1 style="font-size:20px;margin:0 0 4px">Updating a Template from a Trip: what leaves the Template?</h1>
+<div class="q"><b>Question:</b> A Trip has no Line for an Item that every Kid "never" needs (quantity 0). When the parent pushes the Trip back to its Template, should that Item stay in the Template? And how does an Item deliberately leave a Template?
+<br><span class="tag">Policy A (current prototype): Template Items = Items that have a Line on the Trip.
+Policy B (proposed): Template Items = old Items, minus Items whose Lines the parent removed on purpose, plus Items added on the Trip. Skipped Items stay.</span></div>
+
+<h2>Setup</h2>
+<div class="card">
+  Kids: Mia, Leo. Both have "never" for <b>Nappies</b> (potty trained). Template "Half-day playground" holds Nappies, Snacks, Outfit, Wipes.
+  <br>Try: create the Trip, then optionally remove a Line, add Sunscreen, then push to the Template under each policy.
+</div>
+
+<div id="app"></div>
+
+<script>
+const ITEMS = { nappies:'Nappies', snacks:'Snacks', outfit:'Spare outfit', wipes:'Wet wipes', sunscreen:'Sunscreen' };
+const SKIP_ALL = ['nappies'];            // quantity 0 for every Kid -> no Line
+let S;
+function reset() {
+  S = { policy:'B', template:['nappies','snacks','outfit','wipes'], trip:null, removed:[], log:null };
+}
+function createTrip() {
+  const items = S.template.slice();
+  S.trip = { lines: items.filter(i => !SKIP_ALL.includes(i)).map(i => ({ item:i, kid:i === 'wipes' ? null : 'both' })),
+             skipped: items.filter(i => SKIP_ALL.includes(i)), added:[] };
+  S.removed = []; S.log = 'Trip created. ' + S.trip.skipped.map(i => ITEMS[i]).join(', ') + ' skipped (quantity 0 for every Kid).';
+}
+function removeLine(i) {
+  const l = S.trip.lines.splice(i, 1)[0];
+  S.removed.push(l.item); S.log = 'Removed ' + ITEMS[l.item] + ' from this Trip.';
+}
+function addSunscreen() {
+  if (S.trip.lines.some(l => l.item === 'sunscreen')) return;
+  S.trip.lines.push({ item:'sunscreen', kid:null }); S.trip.added.push('sunscreen'); S.log = 'Added Sunscreen to this Trip only.';
+}
+function push() {
+  const before = S.template.slice();
+  const onTrip = [...new Set(S.trip.lines.map(l => l.item))];
+  let after;
+  if (S.policy === 'A') after = onTrip;
+  else after = [...before.filter(i => !S.removed.includes(i)), ...onTrip.filter(i => !before.includes(i))];
+  const dropped = before.filter(i => !after.includes(i)), gained = after.filter(i => !before.includes(i));
+  S.template = after;
+  S.log = 'Template updated under policy ' + S.policy + '. Dropped: ' + (dropped.map(i => ITEMS[i]).join(', ') || 'nothing')
+        + '. Added: ' + (gained.map(i => ITEMS[i]).join(', ') || 'nothing') + '.';
+  S.lastDropped = dropped;
+}
+function render() {
+  const tpl = S.template.map(i => `<li class="${(S.lastDropped||[]).includes(i)?'gone':''}">${ITEMS[i]}</li>`).join('');
+  let trip = '<span class="tag">No Trip yet.</span>';
+  if (S.trip) {
+    trip = '<ul>' + S.trip.lines.map((l, i) => `<li>${ITEMS[l.item]} <span class="tag">${l.kid ? 'each Kid' : 'shared'}</span> <button onclick="removeLine(${i});render()">Remove Line</button></li>`).join('') + '</ul>'
+      + (S.trip.skipped.length ? `<div class="tag"><b>Not packed:</b> ${S.trip.skipped.map(i => ITEMS[i]).join(', ')} (quantity 0 for every Kid)</div>` : '');
+  }
+  document.getElementById('app').innerHTML = `
+    <div class="card"><b>Policy</b>
+      <button class="${S.policy==='A'?'p':''}" onclick="S.policy='A';S.lastDropped=[];render()">A: Template = Items with a Line</button>
+      <button class="${S.policy==='B'?'p':''}" onclick="S.policy='B';S.lastDropped=[];render()">B: keep skipped, drop only removed</button></div>
+    <div class="cols">
+      <div class="card"><b>Template: Half-day playground</b><ul>${tpl}</ul></div>
+      <div class="card"><b>Trip</b><br>${trip}</div>
+    </div>
+    <div class="card">
+      <button class="p" onclick="createTrip();S.lastDropped=[];render()">Create Trip from Template</button>
+      <button ${S.trip?'':'disabled'} onclick="addSunscreen();render()">Add Sunscreen to Trip</button>
+      <button ${S.trip?'':'disabled'} onclick="push();render()">Update Template from Trip</button>
+      <button onclick="reset();render()">Reset</button>
+    </div>
+    ${S.log ? `<div class="note"><b>What just happened:</b> ${S.log}</div>` : ''}`;
+}
+reset(); render();
+</script>
+</body>
+</html>

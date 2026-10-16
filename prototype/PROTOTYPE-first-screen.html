@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE - first screen (throwaway)</title>
+<!--
+  PROTOTYPE, throwaway. Question (Q22): what should the first screen be?
+  Three structurally different variants, switch with the bottom bar, <- / -> keys, or ?variant=A|B|C.
+  All data is stubbed and lives in memory. Nothing persists.
+  A = Trips list, active Trip on top, big "New Trip from Template"
+  B = Opens straight into the active Trip's checklist, menu drawer for everything else
+  C = Launcher: Template tiles to start a Trip, small resume strip, recent Trips
+-->
+<style>
+  :root { --bg:#f3f1ec; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e2dfd8; --acc:#2f6f5e; --acc2:#e8f1ee; --warn:#c2571a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#d9d6cf; font:16px/1.35 system-ui, sans-serif; color:var(--ink); }
+  #stage { display:flex; justify-content:center; padding:16px 0 90px; }
+  #phone { width:390px; max-width:100%; height:760px; background:var(--bg); border-radius:22px; box-shadow:0 8px 30px #0003; position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  .hdr { padding:16px 18px 10px; display:flex; align-items:center; gap:10px; }
+  .hdr h1 { font-size:22px; margin:0; flex:1; }
+  .back, .iconbtn { border:0; background:none; font-size:22px; padding:4px 8px; cursor:pointer; color:var(--ink); }
+  .body { flex:1; overflow:auto; padding:0 16px 16px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; border:1px solid var(--line); }
+  .mute { color:var(--mute); font-size:14px; }
+  .btn { display:block; width:100%; border:0; border-radius:14px; padding:15px; font-size:17px; font-weight:600; background:var(--acc); color:#fff; cursor:pointer; }
+  .btn.ghost { background:var(--acc2); color:var(--acc); }
+  .row { display:flex; align-items:center; gap:10px; padding:11px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .row .grow { flex:1; }
+  .bar { height:8px; background:var(--line); border-radius:6px; overflow:hidden; margin:8px 0 4px; }
+  .bar > i { display:block; height:100%; background:var(--acc); }
+  .tabs { display:flex; border-top:1px solid var(--line); background:var(--card); }
+  .tabs button { flex:1; border:0; background:none; padding:12px 0 14px; font-size:14px; color:var(--mute); cursor:pointer; }
+  .tabs button.on { color:var(--acc); font-weight:700; }
+  .dock { padding:10px 16px; background:linear-gradient(transparent, var(--bg) 30%); }
+  .grp { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 2px 4px; }
+  .line { display:flex; align-items:center; gap:12px; padding:13px 4px; border-top:1px solid var(--line); font-size:17px; cursor:pointer; }
+  .line input { width:24px; height:24px; accent-color:var(--acc); }
+  .line.done span { text-decoration:line-through; color:var(--mute); }
+  .line .q { margin-left:auto; color:var(--mute); }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 12px; text-align:left; cursor:pointer; min-height:96px; font-size:17px; font-weight:600; }
+  .tile small { display:block; font-weight:400; color:var(--mute); margin-top:6px; font-size:14px; }
+  .sheetbg { position:absolute; inset:0; background:#0006; display:flex; align-items:flex-end; }
+  .sheet { background:var(--bg); width:100%; border-radius:20px 20px 0 0; padding:18px 18px 22px; }
+  .sheet h2 { margin:0 0 10px; font-size:19px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:8px 12px; border:1px solid var(--line); border-radius:20px; background:#fff; margin:0 6px 6px 0; cursor:pointer; }
+  .chip.on { background:var(--acc2); border-color:var(--acc); color:var(--acc); font-weight:600; }
+  .drawer { position:absolute; inset:0; display:flex; }
+  .drawer nav { width:75%; background:var(--card); padding:22px 18px; }
+  .drawer nav button { display:block; width:100%; text-align:left; border:0; background:none; font-size:18px; padding:14px 4px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .drawer .shade { flex:1; background:#0006; }
+  .empty { text-align:center; padding:60px 10px; }
+  #switcher { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:#111; color:#fff; border-radius:30px; padding:8px 14px; display:flex; gap:12px; align-items:center; box-shadow:0 4px 18px #0006; z-index:99; font-size:14px; white-space:nowrap; }
+  #switcher button { background:#333; color:#fff; border:0; border-radius:50%; width:30px; height:30px; font-size:16px; cursor:pointer; }
+  #switcher label { display:flex; gap:6px; align-items:center; border-left:1px solid #555; padding-left:12px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="phone"></div></div>
+<div id="switcher">
+  <button id="prev" aria-label="previous">&larr;</button>
+  <b id="vlabel"></b>
+  <button id="next" aria-label="next">&rarr;</button>
+  <label><input type="checkbox" id="hasActive" checked> active Trip</label>
+</div>
+
+<script>
+// ---------- stub data (in memory) ----------
+const kids = [{ id:'mia', name:'Mia' }, { id:'leo', name:'Leo' }];
+const templates = [
+  { id:'day',  name:'Day out',      len:'8 hours', items:9 },
+  { id:'wknd', name:'Weekend away', len:'2 days',  items:24 },
+  { id:'beach',name:'Beach day',    len:'1 day',   items:15 },
+  { id:'gran', name:'Grandparents', len:'3 days',  items:19 },
+];
+const pastTrips = [
+  { name:'Zoo visit',      when:'12 Sep', len:'1 day',  packed:'11/11' },
+  { name:'Weekend away',   when:'29 Aug', len:'2 days', packed:'24/24' },
+  { name:'Grandparents',   when:'3 Aug',  len:'3 days', packed:'19/19' },
+];
+const trip = {
+  name:'Beach weekend', len:'2 days',
+  groups: [
+    { who:'Mia', lines:[['Nappies',6,1],['Swim nappy',2,1],['Sun hat',1,0],['Spare clothes',4,0],['Wipes',1,1]] },
+    { who:'Leo', lines:[['Swim shorts',2,1],['Sun hat',1,1],['Spare clothes',4,0],['Rash vest',1,0]] },
+    { who:'Shared', lines:[['Sunscreen',1,1],['Beach tent',1,0],['Snacks',1,0],['Towels',3,0]] },
+  ],
+};
+
+// ---------- tiny state ----------
+const S = { variant:'A', hasActive:true, screen:'home', sheet:null, drawer:false, tab:'Trips', pick:null, kidsOn:{mia:true, leo:true} };
+const $ = s => document.querySelector(s);
+const phone = $('#phone');
+const h = (html) => html;
+
+function progress() {
+  let d = 0, t = 0;
+  trip.groups.forEach(g => g.lines.forEach(l => { t++; d += l[2]; }));
+  return { d, t, pct: Math.round(100 * d / t) };
+}
+
+// ---------- shared pieces ----------
+function checklist(withBack) {
+  const p = progress();
+  return `
+    <div class="hdr">${withBack ? '<button class="back" data-act="home">&lsaquo;</button>' : ''}<h1>${trip.name}</h1>${S.variant==='B' ? '<button class="iconbtn" data-act="drawer">&#9776;</button>' : ''}</div>
+    <div class="body">
+      <div class="mute" style="margin:0 2px">${trip.len} &middot; Mia, Leo &middot; ${p.d}/${p.t} packed</div>
+      <div class="bar"><i style="width:${p.pct}%"></i></div>
+      ${trip.groups.map((g,gi) => `
+        <div class="grp">${g.who}</div>
+        <div class="card" style="padding:2px 12px">
+          ${g.lines.map((l,li) => `
+            <label class="line ${l[2]?'done':''}" style="${li===0?'border-top:0':''}">
+              <input type="checkbox" data-g="${gi}" data-l="${li}" ${l[2]?'checked':''}>
+              <span>${l[0]}</span><span class="q">&times;${l[1]}</span>
+            </label>`).join('')}
+        </div>`).join('')}
+    </div>`;
+}
+
+function newTripSheet() {
+  const t = templates.find(x => x.id === S.pick);
+  return `<div class="sheetbg"><div class="sheet">
+    <h2>New Trip${t ? ' from ' + t.name : ''}</h2>
+    ${t ? '' : `<div class="mute" style="margin-bottom:8px">Pick a Template</div>` + templates.map(x => `<div class="row" data-pick="${x.id}" style="cursor:pointer"><div class="grow"><b>${x.name}</b><div class="mute">${x.len} &middot; ${x.items} Items</div></div>&rsaquo;</div>`).join('')}
+    ${t ? `
+      <div class="mute">Length: ${t.len} (edit)</div>
+      <div style="margin:12px 0 4px" class="mute">Kids going</div>
+      <div>${kids.map(k => `<span class="chip ${S.kidsOn[k.id]?'on':''}" data-kid="${k.id}">${S.kidsOn[k.id]?'&#10003; ':''}${k.name}</span>`).join('')}</div>
+      <button class="btn" style="margin-top:14px" data-act="create">Create Trip</button>` : ''}
+    <button class="btn ghost" style="margin-top:10px" data-act="closesheet">Cancel</button>
+  </div></div>`;
+}
+
+function tabs() {
+  return `<div class="tabs">${['Trips','Templates','Kids'].map(t => `<button class="${S.tab===t?'on':''}" data-tab="${t}">${t}</button>`).join('')}</div>`;
+}
+
+function stubTab() {
+  const rows = S.tab === 'Templates' ? templates.map(t => `<div class="row"><div class="grow"><b>${t.name}</b><div class="mute">${t.len} &middot; ${t.items} Items</div></div>&rsaquo;</div>`)
+              : kids.map(k => `<div class="row"><div class="grow"><b>${k.name}</b></div>&rsaquo;</div>`);
+  return `<div class="hdr"><h1>${S.tab}</h1></div><div class="body"><div class="card">${rows.join('')}</div><div class="mute">(stub screen)</div></div>`;
+}
+
+// ---------- Variant A: Trips list ----------
+function viewA() {
+  if (S.screen === 'trip') return checklist(true);
+  if (S.tab !== 'Trips') return stubTab() + tabs();
+  const p = progress();
+  return `
+    <div class="hdr"><h1>Trips</h1></div>
+    <div class="body">
+      ${S.hasActive ? `
+        <div class="grp" style="margin-top:4px">Active</div>
+        <div class="card" data-act="opentrip" style="cursor:pointer">
+          <b style="font-size:19px">${trip.name}</b>
+          <div class="mute">${trip.len} &middot; Mia, Leo</div>
+          <div class="bar"><i style="width:${p.pct}%"></i></div>
+          <div class="mute">${p.d} of ${p.t} packed &middot; tap to continue</div>
+        </div>` : `<div class="card mute">No active Trip. Start one below.</div>`}
+      <div class="grp">Past</div>
+      <div class="card" style="padding:2px 14px">
+        ${pastTrips.map(t => `<div class="row"><div class="grow"><b>${t.name}</b><div class="mute">${t.when} &middot; ${t.len}</div></div><span class="mute">${t.packed}</span></div>`).join('')}
+      </div>
+    </div>
+    <div class="dock"><button class="btn" data-act="newtrip">+ New Trip from Template</button></div>
+    ${tabs()}`;
+}
+
+// ---------- Variant B: straight into the checklist ----------
+function viewB() {
+  if (!S.hasActive) {
+    return `<div class="hdr"><h1>Kids Packing</h1><button class="iconbtn" data-act="drawer">&#9776;</button></div>
+      <div class="body"><div class="empty"><div style="font-size:42px">&#129523;</div><h2>Nothing being packed</h2>
+      <div class="mute" style="margin-bottom:18px">Start a Trip from one of your Templates.</div>
+      <button class="btn" data-act="newtrip">New Trip from Template</button></div></div>`;
+  }
+  return checklist(false);
+}
+
+// ---------- Variant C: launcher ----------
+function viewC() {
+  if (S.screen === 'trip') return checklist(true);
+  const p = progress();
+  return `
+    <div class="hdr"><h1>Where to?</h1></div>
+    <div class="body">
+      <div class="mute" style="margin:0 2px 10px">Start a Trip from a Template</div>
+      <div class="tiles">${templates.map(t => `<button class="tile" data-pick="${t.id}" data-open="1">${t.name}<small>${t.len} &middot; ${t.items} Items</small></button>`).join('')}</div>
+      ${S.hasActive ? `
+        <div class="grp">Resume</div>
+        <div class="card" data-act="opentrip" style="cursor:pointer;display:flex;gap:12px;align-items:center">
+          <div class="grow" style="flex:1"><b>${trip.name}</b><div class="bar"><i style="width:${p.pct}%"></i></div><div class="mute">${p.d}/${p.t} packed</div></div>&rsaquo;
+        </div>` : ''}
+      <div class="grp">Recent</div>
+      <div class="card" style="padding:2px 14px">
+        ${pastTrips.slice(0,2).map(t => `<div class="row"><div class="grow"><b>${t.name}</b></div><span class="mute">${t.when}</span></div>`).join('')}
+      </div>
+      <div class="mute" style="text-align:center;margin-top:8px">Templates &middot; Kids &middot; Backup</div>
+    </div>`;
+}
+
+// ---------- render ----------
+const NAMES = { A:'Trips list', B:'Straight into checklist', C:'Template launcher' };
+function render() {
+  const v = { A:viewA, B:viewB, C:viewC }[S.variant]();
+  const drawer = S.drawer ? `<div class="drawer"><nav><h2 style="margin-top:0">Kids Packing</h2>
+      ${['Trips','Templates','Kids','Backup'].map(x => `<button data-act="closedrawer">${x}</button>`).join('')}
+      <button data-act="newtrip">+ New Trip from Template</button></nav><div class="shade" data-act="closedrawer"></div></div>` : '';
+  phone.innerHTML = v + (S.sheet ? newTripSheet() : '') + drawer;
+  $('#vlabel').textContent = S.variant + ' (' + NAMES[S.variant] + ')';
+}
+
+phone.addEventListener('click', e => {
+  const t = e.target.closest('[data-act],[data-pick],[data-kid],[data-tab]');
+  const cb = e.target.closest('input[data-g]');
+  if (cb) { trip.groups[cb.dataset.g].lines[cb.dataset.l][2] = cb.checked ? 1 : 0; render(); return; }
+  if (!t) return;
+  const d = t.dataset;
+  if (d.pick) { S.pick = d.pick; S.sheet = true; }
+  else if (d.kid) { S.kidsOn[d.kid] = !S.kidsOn[d.kid]; }
+  else if (d.tab) { S.tab = d.tab; }
+  else if (d.act === 'newtrip') { S.sheet = true; S.pick = null; S.drawer = false; }
+  else if (d.act === 'closesheet') { S.sheet = null; S.pick = null; }
+  else if (d.act === 'create') { S.sheet = null; S.pick = null; S.hasActive = true; $('#hasActive').checked = true; S.screen = S.variant === 'B' ? 'home' : 'trip'; }
+  else if (d.act === 'opentrip') { S.screen = 'trip'; }
+  else if (d.act === 'home') { S.screen = 'home'; }
+  else if (d.act === 'drawer') { S.drawer = true; }
+  else if (d.act === 'closedrawer') { S.drawer = false; }
+  render();
+});
+
+$('#hasActive').addEventListener('change', e => { S.hasActive = e.target.checked; S.screen = 'home'; render(); });
+
+function setVariant(v) {
+  S.variant = v; S.screen = 'home'; S.sheet = null; S.drawer = false; S.tab = 'Trips'; S.pick = null;
+  try { const u = new URL(location.href); u.searchParams.set('variant', v); history.replaceState(null, '', u); } catch (_) {}
+  render();
+}
+function cycle(n) { const ks = ['A','B','C']; setVariant(ks[(ks.indexOf(S.variant) + n + ks.length) % ks.length]); }
+$('#prev').onclick = () => cycle(-1);
+$('#next').onclick = () => cycle(1);
+document.addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
+  if (e.key === 'ArrowLeft') cycle(-1);
+  if (e.key === 'ArrowRight') cycle(1);
+});
+
+const q = new URLSearchParams(location.search).get('variant');
+setVariant(['A','B','C'].includes(q) ? q : 'A');
+</script>
+</body>
+</html>

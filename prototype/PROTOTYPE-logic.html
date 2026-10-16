@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE - Kids packing model</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#222; --muted:#6b6b66; --line:#e2e0d8; --accent:#2f7d6d; --warn:#b4472b; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui,sans-serif; max-width:760px; margin-inline:auto; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:20px 0 8px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .banner { background:#fff3d6; border:1px solid #ecd48a; padding:8px 12px; border-radius:8px; font-size:14px; margin-bottom:12px; }
+  .question { border-left:3px solid var(--accent); padding:4px 12px; margin:12px 0; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .note { padding:8px 12px; border-radius:8px; background:#e6f2ef; border:1px solid #b9d9d1; margin:10px 0; }
+  .note.bad { background:#fbe9e4; border-color:#e8b9ac; color:var(--warn); }
+  button { font:inherit; padding:8px 12px; border:1px solid var(--accent); background:#fff; color:var(--accent); border-radius:8px; cursor:pointer; margin:2px 4px 2px 0; }
+  button.primary { background:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.ghost { border-color:var(--line); color:var(--fg); }
+  select, input { font:inherit; padding:7px; border:1px solid var(--line); border-radius:8px; max-width:100%; }
+  input[type=number] { width:80px; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  .packed td.name { text-decoration:line-through; color:var(--muted); }
+  .tag { font-size:12px; color:var(--muted); }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; }
+  .tabs button.on { background:var(--accent); color:#fff; }
+  .step { display:block; width:100%; text-align:left; }
+  .step.done { background:#e6f2ef; }
+  label.chk { margin-right:10px; white-space:nowrap; }
+  ul { margin:4px 0; padding-left:20px; }
+</style>
+</head>
+<body>
+
+<div class="banner">PROTOTYPE - throwaway. Nothing is saved; refresh to reset.</div>
+<h1>Kids packing: does the model hold up?</h1>
+<div class="question">
+  <b>Question this answers:</b> Can a <b>Template</b> (a saved routine) plus per-<b>Kid</b> and shared <b>Items</b>, with quantities scaled by trip length, produce the right <b>Trip</b> checklist for several kids? And do edits (changing the length, hand-set quantities, saving a Trip back to a Template) behave sensibly?
+  <br><b>Round 2 question:</b> When a quantity can be overridden on a <b>Template</b> and by hand on a <b>Trip</b>, does the precedence feel right?
+  <br><b>Round 3 question:</b> With only one <b>Open Trip</b> at a time and <b>Done Trips</b> read-only, does the Trip lifecycle feel right, and is it clear <i>why</i> a Kid has no Line for an Item?
+  <br><span class="tag">Assumptions: Template is copied into a Trip (not linked); pack-out only; no bags; "Kid" is the term.
+  Precedence, strongest first: hand-set on the Trip; a Kid's "never" (0); Template override for that Kid; Template override for all Kids; Kid's own non-zero rule; the Item's default rule.
+  A Template override replaces the whole rule (fixed or per day). Updating a Template from a Trip pushes Items and length only, unless you also push hand-set quantities.</span>
+</div>
+
+<div id="note"></div>
+
+<h2>Guided walkthroughs</h2>
+<div class="tabs" id="tabs"></div>
+<div class="card" id="scenario"></div>
+
+<h2>Current state</h2>
+<div id="state"></div>
+
+<h2>Free play</h2>
+<div class="card" id="free"></div>
+
+<script>
+/* ============ PURE MODEL (liftable; no DOM below until the PAGE section) ============ */
+const Core = (() => {
+  const clone = o => JSON.parse(JSON.stringify(o));
+
+  function initial() {
+    return {
+      seq: 1,
+      note: null, bad: false,
+      kids: [{ id:'mia', name:'Mia' }, { id:'leo', name:'Leo' }],
+      catalog: [
+        { id:'nappies',  name:'Nappies',        scope:'perKid', rule:{ type:'perDay', rate:6 } },
+        { id:'snacks',   name:'Snacks',         scope:'perKid', rule:{ type:'perDay', rate:2 } },
+        { id:'outfit',   name:'Spare outfit',   scope:'perKid', rule:{ type:'fixed',  n:1 } },
+        { id:'bottle',   name:'Water bottle',   scope:'perKid', rule:{ type:'fixed',  n:1 } },
+        { id:'wipes',    name:'Wet wipes',      scope:'shared', rule:{ type:'fixed',  n:1 } },
+        { id:'sunscreen',name:'Sunscreen',      scope:'shared', rule:{ type:'fixed',  n:1 } },
+        { id:'blanket',  name:'Picnic blanket', scope:'shared', rule:{ type:'fixed',  n:1 } },
+      ],
+      overrides: {},   // "kidId:itemId" -> rule
+      templates: [
+        { id:'playground', name:'Half-day playground', defaultDays:0.5, items:['nappies','snacks','outfit','bottle','wipes','sunscreen'], overrides:{} },
+        { id:'mealout',    name:'Meal out',            defaultDays:0.25, items:['nappies','outfit','wipes'], overrides:{} },
+      ],
+      trips: [],
+      selected: null,
+    };
+  }
+
+  const item = (s, id) => s.catalog.find(i => i.id === id);
+  const kid  = (s, id) => s.kids.find(k => k.id === id);
+  const trip = (s, id) => s.trips.find(t => t.id === (id === 'sel' ? s.selected : id));
+
+  const ruleText = r => r.type === 'fixed' ? r.n + ' fixed' : r.rate + ' per day';
+
+  // Which rule applies, strongest first (a hand-set quantity lives on the Line itself).
+  function ruleFor(s, it, kidId, tov) {
+    const kidRule = kidId && s.overrides[kidId + ':' + it.id];
+    if (kidRule && kidRule.type === 'fixed' && kidRule.n === 0) return { rule:kidRule, why:'never needed by ' + kid(s, kidId).name };
+    if (kidId && tov[kidId + ':' + it.id]) return { rule:tov[kidId + ':' + it.id], why:'Template rule for ' + kid(s, kidId).name };
+    if (tov[it.id]) return { rule:tov[it.id], why:'Template rule for all Kids' };
+    if (kidRule) return { rule:kidRule, why:kid(s, kidId).name + "'s own rule" };
+    return { rule:it.rule, why:"the Item's default rule" };
+  }
+
+  function qtyFor(s, it, kidId, t) {
+    const rule = ruleFor(s, it, kidId, t.overrides).rule;
+    return rule.type === 'fixed' ? rule.n : Math.ceil(rule.rate * t.days - 1e-9);
+  }
+
+  function lineFor(s, it, kidId, t, extra) {
+    return Object.assign({ id:'l' + (s.seq++), itemId:it.id, kidId:kidId || null,
+      qty:qtyFor(s, it, kidId, t), manual:false, packed:false, adHoc:false }, extra);
+  }
+
+  function findLine(t, a) {
+    return t.lines.find(l => a.lineId ? l.id === a.lineId : (l.itemId === a.itemId && l.kidId === (a.kidId || null)));
+  }
+
+  function fail(s, msg) { s.note = 'Refused: ' + msg; s.bad = true; return s; }
+  function ok(s, msg)   { s.note = msg; s.bad = false; return s; }
+
+  function reduce(prev, a) {
+    const s = clone(prev);
+    switch (a.type) {
+      case 'setOverride': {
+        const it = item(s, a.itemId);
+        s.overrides[a.kidId + ':' + a.itemId] = a.rule;
+        return ok(s, kid(s, a.kidId).name + ' now has their own rule for ' + it.name + ' (applies to Trips created from now on).');
+      }
+      case 'setTemplateOverride': {
+        const tpl = s.templates.find(x => x.id === a.templateId), it = item(s, a.itemId);
+        tpl.overrides[(a.kidId ? a.kidId + ':' : '') + a.itemId] = a.rule;
+        return ok(s, 'Template "' + tpl.name + '" now uses ' + ruleText(a.rule) + ' for ' + it.name + (a.kidId ? ' for ' + kid(s, a.kidId).name : ' for all Kids') + ' (Trips created from now on).');
+      }
+      case 'markDone': {
+        const t = trip(s, a.tripId); if (!t) return fail(s, 'no Trip selected.');
+        if (t.status === 'done') return fail(s, '"' + t.name + '" is already Done.');
+        t.status = 'done';
+        return ok(s, '"' + t.name + '" is now Done: kept as read-only history. There is no Open Trip now.');
+      }
+      case 'createTrip': {
+        const open = s.trips.find(x => x.status === 'open');
+        if (open && !a.markOpenDone) return fail(s, '"' + open.name + '" is still Open. Mark it Done first (or agree to mark it Done when starting this one).');
+        if (open) open.status = 'done';
+        const tpl = s.templates.find(t => t.id === a.templateId);
+        const days = a.days != null ? a.days : (tpl ? tpl.defaultDays : 1);
+        const t = { id:'t' + (s.seq++), name:a.name || (tpl ? tpl.name : 'One-off trip'),
+          templateId: tpl ? tpl.id : null, days, kidIds:[...a.kidIds], lines:[], skipped:[], status:'open', overrides: tpl ? clone(tpl.overrides) : {} };
+        if (tpl) for (const iid of tpl.items) {
+          const it = item(s, iid);
+          if (it.scope === 'shared') t.lines.push(lineFor(s, it, null, t));
+          else for (const k of t.kidIds) { const l = lineFor(s, it, k, t); if (l.qty > 0) t.lines.push(l); else { s.seq--; t.skipped.push({ kidId:k, itemId:it.id, why:ruleFor(s, it, k, t.overrides).why }); } }
+        }
+        s.trips.push(t); s.selected = t.id;
+        return ok(s, 'Created Trip "' + t.name + '" (' + days + ' day) with ' + t.lines.length + ' lines.' + (t.skipped.length ? ' ' + t.skipped.length + ' Item(s) skipped because the quantity is 0 (see "Not packed" on the Trip).' : '') + (open ? ' "' + open.name + '" was marked Done.' : ''));
+      }
+      case 'select': s.selected = a.tripName ? s.trips.find(x => x.name === a.tripName).id : a.tripId; return ok(s, 'Switched Trip.');
+      case 'setDays': {
+        const t = trip(s, a.tripId); if (!t) return fail(s, 'no Trip selected.');
+        if (t.status === 'done') return fail(s, '"' + t.name + '" is Done and read-only.');
+        t.days = a.days; let changed = 0, kept = 0;
+        for (const l of t.lines) {
+          if (!l.itemId || l.adHoc) continue;
+          if (l.manual) { kept++; continue; }
+          const q = qtyFor(s, item(s, l.itemId), l.kidId, t);
+          if (q !== l.qty) { l.qty = q; changed++; }
+        }
+        return ok(s, 'Length is now ' + a.days + ' day. Recalculated ' + changed + ' lines; left ' + kept + ' hand-edited lines alone. (Lines for Kids with a 0 quantity are not created retroactively.)');
+      }
+      case 'editQty': {
+        const t = trip(s, a.tripId), l = t && findLine(t, a); if (!l) return fail(s, 'that line does not exist on this Trip.');
+        if (t.status === 'done') return fail(s, '"' + t.name + '" is Done and read-only.');
+        l.qty = a.qty; l.manual = true; return ok(s, 'Quantity set by hand to ' + a.qty + '. It will no longer follow the Trip length.');
+      }
+      case 'toggle': {
+        const t = trip(s, a.tripId), l = t && findLine(t, a); if (!l) return fail(s, 'that line does not exist on this Trip.');
+        if (t.status === 'done') return fail(s, '"' + t.name + '" is Done and read-only.');
+        l.packed = !l.packed; return ok(s, (l.packed ? 'Packed: ' : 'Unpacked: ') + (l.itemId ? item(s, l.itemId).name : l.text));
+      }
+      case 'addItem': {
+        const t = trip(s, a.tripId); if (!t) return fail(s, 'no Trip selected.');
+        if (t.status === 'done') return fail(s, '"' + t.name + '" is Done and read-only.');
+        const it = item(s, a.itemId);
+        if (it.scope === 'shared') {
+          if (t.lines.some(l => l.itemId === it.id)) return fail(s, it.name + ' is already on this Trip.');
+          t.lines.push(lineFor(s, it, null, t, { adHoc:true }));
+        } else {
+          const kidId = a.kidId || t.kidIds[0];
+          if (t.lines.some(l => l.itemId === it.id && l.kidId === kidId)) return fail(s, it.name + ' is already on this Trip for ' + kid(s, kidId).name + '.');
+          t.lines.push(lineFor(s, it, kidId, t, { adHoc:true }));
+        }
+        return ok(s, 'Added ' + it.name + ' to this Trip only (not the Template).');
+      }
+      case 'removeKid': {
+        const t = trip(s, a.tripId); if (!t) return fail(s, 'no Trip selected.');
+        if (t.status === 'done') return fail(s, '"' + t.name + '" is Done and read-only.');
+        if (t.lines.some(l => l.kidId === a.kidId && l.packed)) return fail(s, kid(s, a.kidId).name + ' has items already packed. Unpack them first.');
+        t.kidIds = t.kidIds.filter(k => k !== a.kidId); t.lines = t.lines.filter(l => l.kidId !== a.kidId);
+        return ok(s, kid(s, a.kidId).name + ' removed from this Trip.');
+      }
+      case 'saveAsTemplate': {
+        const t = trip(s, a.tripId); if (!t) return fail(s, 'no Trip selected.');
+        const ids = [...new Set(t.lines.filter(l => l.itemId).map(l => l.itemId))];
+        const id = 'tpl' + (s.seq++);
+        s.templates.push({ id, name:a.name, defaultDays:t.days, items:ids });
+        return ok(s, 'Saved new Template "' + a.name + '" with ' + ids.length + ' Items (a copy; this Trip is not linked to it).');
+      }
+      case 'updateTemplate': {
+        const t = trip(s, a.tripId); if (!t) return fail(s, 'no Trip selected.');
+        const tpl = s.templates.find(x => x.id === t.templateId);
+        if (!tpl) return fail(s, 'this Trip was not created from a Template, so there is nothing to update. Use "Save as new Template".');
+        tpl.items = [...new Set(t.lines.filter(l => l.itemId).map(l => l.itemId))]; tpl.defaultDays = t.days;
+        let pushed = 0;
+        if (a.includeHandSet) for (const l of t.lines) if (l.manual && l.itemId) {
+          tpl.overrides[(l.kidId ? l.kidId + ':' : '') + l.itemId] = { type:'fixed', n:l.qty }; pushed++;
+        }
+        return ok(s, 'Template "' + tpl.name + '" now matches this Trip (Items and length). ' + (a.includeHandSet ? pushed + ' hand-set quantities were pushed as fixed Template overrides. ' : 'Hand-set quantities were NOT pushed. ') + 'Existing Trips made from it are unchanged; only future ones differ.');
+      }
+    }
+    return s;
+  }
+  return { initial, reduce, item, kid, trip, ruleText };
+})();
+
+/* ============ PAGE (thin shell; throwaway) ============ */
+let S = Core.initial();
+let activeTab = 'free';
+let scenarioProgress = {};
+
+const K = ['mia','leo'];
+const SCENARIOS = {
+  s1: { title:'1. Half-day, two kids', blurb:'Leo is out of nappies. Watch: Mia gets 3 nappies (6 per day x half a day), Leo gets none, shared items appear once.',
+    steps:[
+      ['Leo no longer needs nappies', {type:'setOverride', kidId:'leo', itemId:'nappies', rule:{type:'fixed', n:0}}],
+      ['Create "Half-day playground" for Mia and Leo', {type:'createTrip', templateId:'playground', kidIds:K}],
+      ['Tick Mia\'s water bottle', {type:'toggle', tripId:'sel', itemId:'bottle', kidId:'mia'}],
+      ['Tick the shared wet wipes', {type:'toggle', tripId:'sel', itemId:'wipes'}],
+    ]},
+  s2: { title:'2. Same outing, three days', blurb:'Mia gets 4 spare outfits by hand, then the Trip stretches to 3 days. Watch: nappies and snacks scale up, the hand-set outfit count stays at 4.',
+    steps:[
+      ['Create "Half-day playground" for both', {type:'createTrip', templateId:'playground', kidIds:K}],
+      ['Set Mia\'s spare outfits to 4 by hand', {type:'editQty', tripId:'sel', itemId:'outfit', kidId:'mia', qty:4}],
+      ['Change the Trip length to 3 days', {type:'setDays', tripId:'sel', days:3}],
+    ]},
+  s3: { title:'3. Template updates are copies', blurb:'Add a picnic blanket on one Trip and update the Template. Watch: the first Trip is not rewritten, the next one has the blanket.',
+    steps:[
+      ['Create Trip A from "Half-day playground"', {type:'createTrip', templateId:'playground', name:'Trip A', kidIds:K}],
+      ['Add a picnic blanket to Trip A', {type:'addItem', tripId:'sel', itemId:'blanket'}],
+      ['Update the Template from Trip A', {type:'updateTemplate', tripId:'sel'}],
+      ['Mark Trip A Done', {type:'markDone', tripId:'sel'}],
+      ['Create Trip B from the same Template', {type:'createTrip', templateId:'playground', name:'Trip B', kidIds:K}],
+    ]},
+  s4: { title:'4. Things that should be refused', blurb:'Try the awkward edits. Watch: the removal of Mia and the Template update from a Trip with no Template are each refused with a reason.',
+    steps:[
+      ['Create "Meal out" for Mia and Leo', {type:'createTrip', templateId:'mealout', kidIds:K}],
+      ['Tick Mia\'s spare outfit', {type:'toggle', tripId:'sel', itemId:'outfit', kidId:'mia'}],
+      ['Try to remove Mia (she has a packed item)', {type:'removeKid', tripId:'sel', kidId:'mia'}],
+      ['Mark "Meal out" Done', {type:'markDone', tripId:'sel'}],
+      ['Create a one-off trip with no Template', {type:'createTrip', templateId:null, name:'Surprise trip', days:1, kidIds:K}],
+      ['Try to update a Template from it', {type:'updateTemplate', tripId:'sel'}],
+    ]},
+};
+
+SCENARIOS.s5 = { title:'5. Template overrides', blurb:'The playground Template gets 4 nappies a day, Mia gets her own snack rule, and Leo never needs nappies. Watch: Leo gets no nappies even though the Template says 4; Mia gets 2 snacks (4 per day x half a day) while Leo follows the Item default of 1; stretching to 2 days scales both.',
+  steps:[
+    ['Template: nappies 4 per day for all Kids', {type:'setTemplateOverride', templateId:'playground', itemId:'nappies', rule:{type:'perDay', rate:4}}],
+    ['Template: snacks 4 per day for Mia only', {type:'setTemplateOverride', templateId:'playground', itemId:'snacks', kidId:'mia', rule:{type:'perDay', rate:4}}],
+    ['Leo no longer needs nappies', {type:'setOverride', kidId:'leo', itemId:'nappies', rule:{type:'fixed', n:0}}],
+    ['Create "Half-day playground" for Mia and Leo', {type:'createTrip', templateId:'playground', kidIds:K}],
+    ['Stretch the Trip to 2 days', {type:'setDays', tripId:'sel', days:2}],
+  ]};
+SCENARIOS.s6 = { title:'6. Pushing hand-set quantities back', blurb:'Mia needs 4 outfits on this one trip. Update the Template twice: first without, then with the hand-set quantity. Watch: Trip B still gets 1 outfit for Mia, and only Trip C (after the second update) gets 4. Updating a Template from a Done Trip is allowed.',
+  steps:[
+    ['Create Trip A from "Half-day playground"', {type:'createTrip', templateId:'playground', name:'Trip A', kidIds:K}],
+    ['Set Mia\'s spare outfits to 4 by hand', {type:'editQty', tripId:'sel', itemId:'outfit', kidId:'mia', qty:4}],
+    ['Update the Template (Items and length only)', {type:'updateTemplate', tripId:'sel'}],
+    ['Mark Trip A Done', {type:'markDone', tripId:'sel'}],
+    ['Create Trip B', {type:'createTrip', templateId:'playground', name:'Trip B', kidIds:K}],
+    ['Switch back to Trip A (Done)', {type:'select', tripName:'Trip A'}],
+    ['Update the Template from Trip A including hand-set quantities', {type:'updateTemplate', tripId:'sel', includeHandSet:true}],
+    ['Create Trip C (agree to mark Trip B Done)', {type:'createTrip', templateId:'playground', name:'Trip C', kidIds:K, markOpenDone:true}],
+  ]};
+
+SCENARIOS.s7 = { title:'7. Trip lifecycle', blurb:'Leo never needs nappies. Watch: the second Trip is refused while the first is Open; agreeing to mark it Done lets it through; a Done Trip rejects edits; the Trip explains why Leo has no nappies line.',
+  steps:[
+    ['Leo no longer needs nappies', {type:'setOverride', kidId:'leo', itemId:'nappies', rule:{type:'fixed', n:0}}],
+    ['Create "Half-day playground"', {type:'createTrip', templateId:'playground', name:'Playground', kidIds:K}],
+    ['Try to start "Meal out" while Playground is Open', {type:'createTrip', templateId:'mealout', name:'Meal out', kidIds:K}],
+    ['Start "Meal out", agreeing to mark Playground Done', {type:'createTrip', templateId:'mealout', name:'Meal out', kidIds:K, markOpenDone:true}],
+    ['Switch to the Done Playground Trip', {type:'select', tripName:'Playground'}],
+    ["Try to tick Mia's water bottle on the Done Trip", {type:'toggle', tripId:'sel', itemId:'bottle', kidId:'mia'}],
+  ]};
+
+const $ = id => document.getElementById(id);
+const esc = x => String(x).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dispatch = a => { S = Core.reduce(S, a); render(); };
+
+const ruleText = r => Core.ruleText(r);
+
+function renderTabs() {
+  $('tabs').innerHTML = Object.entries(SCENARIOS).map(([k, v]) =>
+    `<button class="${activeTab===k?'on':''}" onclick="startScenario('${k}')">${esc(v.title)}</button>`).join('');
+  const sc = SCENARIOS[activeTab];
+  if (!sc) { $('scenario').innerHTML = '<span class="tag">Pick a walkthrough above, or use free play below. Starting one resets everything.</span>'; return; }
+  const p = scenarioProgress[activeTab] || 0;
+  $('scenario').innerHTML = `<p>${esc(sc.blurb)}</p>` + sc.steps.map((st, i) =>
+    `<button class="step ${i<p?'done':''}" ${i!==p?'disabled':''} onclick="runStep(${i})">${i+1}. ${esc(st[0])}</button>`).join('');
+}
+function startScenario(k) { S = Core.initial(); activeTab = k; scenarioProgress[k] = 0; render(); }
+function runStep(i) { scenarioProgress[activeTab] = i + 1; dispatch(SCENARIOS[activeTab].steps[i][1]); }
+
+function renderState() {
+  const t = Core.trip(S, 'sel');
+  let h = '';
+  h += `<div class="card"><b>Kids</b><ul>${S.kids.map(k => `<li>${esc(k.name)}${
+    S.catalog.filter(i => S.overrides[k.id+':'+i.id]).map(i => ` <span class="tag">(${esc(i.name)}: ${ruleText(S.overrides[k.id+':'+i.id])})</span>`).join('')}</li>`).join('')}</ul></div>`;
+  h += `<div class="card"><b>Catalog</b> <span class="tag">item - for whom - default rule</span><ul>${S.catalog.map(i =>
+    `<li>${esc(i.name)} <span class="tag">- ${i.scope==='shared'?'shared':'each kid'} - ${ruleText(i.rule)}</span></li>`).join('')}</ul></div>`;
+  h += `<div class="card"><b>Templates</b><ul>${S.templates.map(x =>
+    `<li>${esc(x.name)} <span class="tag">(${x.defaultDays} day)</span><br><span class="tag">${x.items.map(id => esc(Core.item(S,id).name)).join(', ')}</span>${
+      Object.entries(x.overrides).map(([key, r]) => { const p = key.split(':'), iid = p.pop();
+        return `<br><span class="tag">override: ${esc(Core.item(S,iid).name)}${p.length ? ' for ' + esc(Core.kid(S,p[0]).name) : ''} = ${ruleText(r)}</span>`; }).join('')}</li>`).join('')}</ul></div>`;
+  h += `<div class="card"><b>Trips</b> ` + (S.trips.length ? S.trips.map(x =>
+    `<button class="${x.id===S.selected?'primary':'ghost'}" onclick="dispatch({type:'select',tripId:'${x.id}'})">${esc(x.name)}${x.status==='done'?' (Done)':' (Open)'}</button>`).join('') : '<span class="tag">none yet</span>') + '</div>';
+  if (t) {
+    const groups = [...t.kidIds.map(id => ({ title:Core.kid(S,id).name, kidId:id })), { title:'Shared', kidId:null }];
+    h += `<div class="card"><b>${esc(t.name)}</b> <span class="tag">${t.days} day - ${t.templateId ? 'from a Template' : 'no Template'} - <b>${t.status === 'open' ? 'Open' : 'Done (read-only)'}</b></span>`;
+    for (const g of groups) {
+      const rows = t.lines.filter(l => l.kidId === g.kidId);
+      if (!rows.length) continue;
+      h += `<table><tr><th colspan="3">${esc(g.title)}</th></tr>` + rows.map(l => {
+        const name = l.itemId ? Core.item(S, l.itemId).name : l.text;
+        return `<tr class="${l.packed?'packed':''}"><td><button class="${l.packed?'primary':''}" onclick="dispatch({type:'toggle',tripId:'sel',lineId:'${l.id}'})">${l.packed?'Packed':'Pack'}</button></td>
+          <td class="name">${esc(name)}${l.adHoc?' <span class="tag">(this trip only)</span>':''}${l.manual?' <span class="tag">(hand-set)</span>':''}</td>
+          <td>x ${l.qty}</td></tr>`;
+      }).join('') + '</table>';
+    }
+    if (t.skipped.length) h += '<div class="tag" style="margin-top:8px"><b>Not packed:</b> ' + t.skipped.map(x => esc(Core.item(S, x.itemId).name) + ' for ' + esc(Core.kid(S, x.kidId).name) + ' (' + esc(x.why) + ')').join('; ') + '</div>';
+    h += '</div>';
+  }
+  $('state').innerHTML = h;
+  $('note').innerHTML = S.note ? `<div class="note ${S.bad?'bad':''}"><b>What just happened:</b> ${esc(S.note)}</div>` : '';
+}
+
+function renderFree() {
+  const t = Core.trip(S, 'sel');
+  const tplOpts = S.templates.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('') + '<option value="">(no Template)</option>';
+  const kidChecks = S.kids.map(k => `<label class="chk"><input type="checkbox" class="kidchk" value="${k.id}" checked> ${esc(k.name)}</label>`).join('');
+  let h = `<b>New Trip</b><br><select id="f_tpl">${tplOpts}</select> <input id="f_days" type="number" step="0.25" min="0.25" placeholder="days"><br>${kidChecks}<br>
+    <label class="chk"><input type="checkbox" id="f_mark"> mark the Open Trip Done if there is one</label><br>
+    <button class="primary" onclick="freeCreate()">Create Trip</button>`;
+  if (t) {
+    const itemOpts = S.catalog.map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
+    const kidOpts = t.kidIds.map(k => `<option value="${k}">${esc(Core.kid(S,k).name)}</option>`).join('');
+    h += `<hr><b>Selected Trip: ${esc(t.name)}</b><br>
+      Length: <input id="f_setdays" type="number" step="0.25" min="0.25" value="${t.days}"> <button onclick="dispatch({type:'setDays',tripId:'sel',days:+$('f_setdays').value})">Set length</button><br>
+      Add: <select id="f_item">${itemOpts}</select> for <select id="f_kid">${kidOpts}</select>
+      <button onclick="dispatch({type:'addItem',tripId:'sel',itemId:$('f_item').value,kidId:$('f_kid').value})">Add item</button><br>
+      Qty by hand: <select id="f_line">${t.lines.filter(l=>l.itemId).map(l => `<option value="${l.id}">${esc(Core.item(S,l.itemId).name)}${l.kidId?' - '+esc(Core.kid(S,l.kidId).name):''}</option>`).join('')}</select>
+      <input id="f_qty" type="number" min="0" value="1"> <button onclick="dispatch({type:'editQty',tripId:'sel',lineId:$('f_line').value,qty:+$('f_qty').value})">Set</button><br>
+      Remove kid: ${t.kidIds.map(k => `<button onclick="dispatch({type:'removeKid',tripId:'sel',kidId:'${k}'})">${esc(Core.kid(S,k).name)}</button>`).join('')}<br>
+      <button onclick="dispatch({type:'markDone',tripId:'sel'})">Mark this Trip Done</button><br>
+      <button onclick="dispatch({type:'updateTemplate',tripId:'sel'})">Update its Template from this Trip</button>
+      <button onclick="dispatch({type:'updateTemplate',tripId:'sel',includeHandSet:true})">...and push hand-set quantities</button>
+      <button onclick="dispatch({type:'saveAsTemplate',tripId:'sel',name:$('f_tname').value||'My template'})">Save as new Template</button>
+      <input id="f_tname" placeholder="Template name">`;
+  }
+  $('free').innerHTML = h;
+}
+function freeCreate() {
+  const kids = [...document.querySelectorAll('.kidchk:checked')].map(e => e.value);
+  const d = parseFloat($('f_days').value);
+  dispatch({ type:'createTrip', templateId:$('f_tpl').value || null, days:isNaN(d)?undefined:d, kidIds:kids, markOpenDone:$('f_mark').checked });
+}
+
+function render() { renderTabs(); renderState(); renderFree(); }
+render();
+</script>
+</body>
+</html>

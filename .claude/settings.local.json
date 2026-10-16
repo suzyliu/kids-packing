@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -)",
+      "Bash(python \"C:/Users/szufo/AppData/Local/Temp/claude/C--Users-szufo-Coding-kids-packing/fd7426a0-6190-480a-a651-527719f52599/scratchpad/patch.py\")",
+      "Bash(node -e ' *)"
+    ]
+  }
+}
