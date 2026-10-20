@@ -11,4 +11,4 @@
 - [x] Kids and the rest of the state survive closing the app and a reload
 - [x] The domain module is tested only through "state + action to state" (refusals return the state unchanged with a reason)
 - [x] First launch shows a clear empty state
-- [x] The app still installs and opens offline as the shell did
+- [x] The app still installs and opens offline on mobile as the shell did

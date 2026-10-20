@@ -50,12 +50,24 @@ const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>'
 const TABS = ['Home', 'Templates', 'Kids', 'More'];
 let S = initialState();
 let tab = 'Kids', deferred = null;
+// 'loading' until the saved state is read; 'failed' if it could not be read.
+// Changes are only allowed once 'ready', so a save can never overwrite
+// stored Kids with a state that never saw them.
+let loadStatus = 'loading';
 
 // Load the whole state from the device, then run the app.
-loadState().then(saved => { if (saved) S = saved; render(); }).catch(render);
+loadState()
+  .then(saved => { if (saved) S = saved; loadStatus = 'ready'; render(); })
+  .catch(() => { loadStatus = 'failed'; render(); });
+render();
 
 // Every change goes through the domain module, then is saved whole.
-function dispatch(a) { S = reduce(S, a); saveState(S).catch(() => {}); render(); }
+function dispatch(a) {
+  if (loadStatus !== 'ready') return;
+  S = reduce(S, a);
+  saveState(S).catch(() => {});
+  render();
+}
 
 function status() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -63,6 +75,8 @@ function status() {
 }
 
 function kidsView() {
+  if (loadStatus === 'loading') return `<div class="card mute">Loading your Kids…</div>`;
+  if (loadStatus === 'failed') return `<div class="card"><div class="empty">Could not read your saved Kids.<br>Nothing was changed. Close and reopen the app to try again.</div></div>`;
   const active = activeKids(S);
   const archived = S.kids.filter(k => k.archived);
   let h = '';
