@@ -46,6 +46,11 @@ export function quantityForRule(rule, days) {
   return rule.type === 'fixed' ? rule.n : Math.ceil(rule.rate * days - 1e-9);
 }
 
+// A name is taken if another entry already has it, ignoring case. Archived
+// entries count, so restoring one can never create a duplicate.
+const nameTaken = (list, name, exceptId) =>
+  list.some(x => x.id !== exceptId && x.name.toLowerCase() === name.toLowerCase());
+
 function fail(s, msg) { s.message = 'Refused: ' + msg; s.refusal = true; return s; }
 function ok(s, msg)   { s.message = msg; s.refusal = false; return s; }
 
@@ -55,6 +60,7 @@ export function reduce(prev, a) {
     case 'addKid': {
       const name = (a.name || '').trim();
       if (!name) return fail(s, 'a Kid needs a name.');
+      if (nameTaken(s.kids, name)) return fail(s, 'a Kid called ' + name + ' already exists.');
       s.kids.push({ id: 'k' + (s.seq++), name, archived: false });
       return ok(s, 'Added ' + name + '.');
     }
@@ -63,6 +69,7 @@ export function reduce(prev, a) {
       if (!k) return fail(s, 'that Kid does not exist.');
       const name = (a.name || '').trim();
       if (!name) return fail(s, 'a Kid needs a name.');
+      if (nameTaken(s.kids, name, k.id)) return fail(s, 'a Kid called ' + name + ' already exists.');
       const was = k.name;
       k.name = name;
       return ok(s, 'Renamed ' + was + ' to ' + name + '.');
@@ -84,6 +91,7 @@ export function reduce(prev, a) {
     case 'addCatalogItem': {
       const name = (a.name || '').trim();
       if (!name) return fail(s, 'an Item needs a name.');
+      if (nameTaken(s.catalog, name)) return fail(s, 'an Item called ' + name + ' already exists.');
       if (!validScope(a.scope)) return fail(s, "an Item's scope must be per Kid or shared.");
       if (!validRule(a.rule)) return fail(s, 'an Item needs a default Rule (a fixed number or a number per day).');
       s.catalog.push({ id: 'i' + (s.seq++), name, scope: a.scope, rule: clone(a.rule), archived: false });
@@ -92,21 +100,18 @@ export function reduce(prev, a) {
     case 'editCatalogItem': {
       const it = item(s, a.itemId);
       if (!it) return fail(s, 'that Item does not exist.');
-      // Only the provided fields change. Changing scope affects Templates and
-      // future Trips only; an existing Trip carries its own copy (ADR 0001).
-      if (a.name !== undefined) {
-        const name = (a.name || '').trim();
-        if (!name) return fail(s, 'an Item needs a name.');
-        it.name = name;
-      }
-      if (a.scope !== undefined) {
-        if (!validScope(a.scope)) return fail(s, "an Item's scope must be per Kid or shared.");
-        it.scope = a.scope;
-      }
-      if (a.rule !== undefined) {
-        if (!validRule(a.rule)) return fail(s, 'an Item needs a default Rule (a fixed number or a number per day).');
-        it.rule = clone(a.rule);
-      }
+      // Only the provided fields change, and only if every provided field is
+      // valid, so a refused edit changes nothing. Changing scope affects
+      // Templates and future Trips only; an existing Trip carries its own copy
+      // (ADR 0001).
+      const name = a.name === undefined ? it.name : (a.name || '').trim();
+      if (!name) return fail(s, 'an Item needs a name.');
+      if (nameTaken(s.catalog, name, it.id)) return fail(s, 'an Item called ' + name + ' already exists.');
+      if (a.scope !== undefined && !validScope(a.scope)) return fail(s, "an Item's scope must be per Kid or shared.");
+      if (a.rule !== undefined && !validRule(a.rule)) return fail(s, 'an Item needs a default Rule (a fixed number or a number per day).');
+      it.name = name;
+      if (a.scope !== undefined) it.scope = a.scope;
+      if (a.rule !== undefined) it.rule = clone(a.rule);
       return ok(s, 'Updated ' + it.name + '.');
     }
     case 'archiveItem': {

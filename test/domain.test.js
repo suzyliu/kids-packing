@@ -252,3 +252,72 @@ test('a per-day product that lands on a whole number is not pushed up by float n
   // a naive ceil would wrongly give 8.
   assert.equal(quantityForRule({ type: 'perDay', rate: 25 }, 0.28), 7);
 });
+
+// A refused action changes nothing but the message: compare the whole state.
+const withoutMessage = ({ message, refusal, ...rest }) => rest;
+
+test('a refused edit changes nothing: a valid name with an invalid scope leaves the name alone', () => {
+  const start = run({ type: 'addCatalogItem', name: 'Nappies', scope: 'perKid', rule: { type: 'perDay', rate: 6 } });
+  const s = reduce(start, { type: 'editCatalogItem', itemId: start.catalog[0].id, name: 'Wipes', scope: 'nope' });
+  assert.equal(s.refusal, true);
+  assert.deepEqual(withoutMessage(s), withoutMessage(start));
+});
+
+test('a refused edit changes nothing: a valid scope with an invalid Rule leaves the scope alone', () => {
+  const start = run({ type: 'addCatalogItem', name: 'Nappies', scope: 'perKid', rule: { type: 'perDay', rate: 6 } });
+  const s = reduce(start, { type: 'editCatalogItem', itemId: start.catalog[0].id, scope: 'shared', rule: { type: 'bogus' } });
+  assert.equal(s.refusal, true);
+  assert.deepEqual(withoutMessage(s), withoutMessage(start));
+});
+
+test('adding a Kid with the same name as another Kid is refused, ignoring case and spacing', () => {
+  const start = run({ type: 'addKid', name: 'Leo' });
+  const s = reduce(start, { type: 'addKid', name: '  leo ' });
+  assert.equal(s.refusal, true);
+  assert.deepEqual(withoutMessage(s), withoutMessage(start));
+});
+
+test('adding a Kid with the name of an Archived Kid is refused', () => {
+  const start = run({ type: 'addKid', name: 'Leo' }, { type: 'archiveKid', kidId: 'k1' });
+  const s = reduce(start, { type: 'addKid', name: 'Leo' });
+  assert.equal(s.refusal, true);
+  assert.deepEqual(withoutMessage(s), withoutMessage(start));
+});
+
+test('renaming a Kid to another Kid\'s name is refused', () => {
+  const start = run({ type: 'addKid', name: 'Leo' }, { type: 'addKid', name: 'Mia' });
+  const s = reduce(start, { type: 'renameKid', kidId: 'k2', name: 'LEO' });
+  assert.equal(s.refusal, true);
+  assert.deepEqual(withoutMessage(s), withoutMessage(start));
+});
+
+test('a Kid can be renamed to a different capitalisation of their own name', () => {
+  const start = run({ type: 'addKid', name: 'leo' });
+  const s = reduce(start, { type: 'renameKid', kidId: 'k1', name: 'Leo' });
+  assert.equal(s.refusal, false);
+  assert.equal(s.kids[0].name, 'Leo');
+});
+
+test('adding an Item with the same name as another Item is refused, ignoring case and spacing', () => {
+  const start = run({ type: 'addCatalogItem', name: 'Nappies', scope: 'perKid', rule: { type: 'fixed', n: 1 } });
+  const s = reduce(start, { type: 'addCatalogItem', name: ' nappies', scope: 'shared', rule: { type: 'fixed', n: 2 } });
+  assert.equal(s.refusal, true);
+  assert.deepEqual(withoutMessage(s), withoutMessage(start));
+});
+
+test('editing an Item to another Item\'s name is refused', () => {
+  const start = run(
+    { type: 'addCatalogItem', name: 'Nappies', scope: 'perKid', rule: { type: 'fixed', n: 1 } },
+    { type: 'addCatalogItem', name: 'Wipes', scope: 'perKid', rule: { type: 'fixed', n: 1 } },
+  );
+  const s = reduce(start, { type: 'editCatalogItem', itemId: start.catalog[1].id, name: 'NAPPIES' });
+  assert.equal(s.refusal, true);
+  assert.deepEqual(withoutMessage(s), withoutMessage(start));
+});
+
+test('an Item can be edited keeping its own name', () => {
+  const start = run({ type: 'addCatalogItem', name: 'Nappies', scope: 'perKid', rule: { type: 'fixed', n: 1 } });
+  const s = reduce(start, { type: 'editCatalogItem', itemId: start.catalog[0].id, name: 'Nappies', scope: 'shared' });
+  assert.equal(s.refusal, false);
+  assert.equal(s.catalog[0].scope, 'shared');
+});

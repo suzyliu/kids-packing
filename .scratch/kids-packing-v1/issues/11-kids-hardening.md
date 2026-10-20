@@ -13,6 +13,10 @@
 - [ ] The app asks the browser to keep its storage (`navigator.storage.persist()`) so data is not evicted
 - [ ] Domain tests go only through "state + action to state": no assertions on `activeKids` or other helpers, and refusal tests compare the whole state, not just `.kids`
 - [ ] The "unknown action leaves the state unchanged" test is removed or justified, since no spec requires it
-- [ ] Small cleanups in the Kids code: one shared "Kid exists" check and one shared name check in the domain module, one shared open-and-transaction helper in the persistence module, clearer names for the terse domain helpers
+- [ ] A failed load is shown on every tab, not only Kids, and the parent can retry without restarting the app
+- [ ] A saved state that lacks fields the current app needs (for example `catalog`) is repaired or refused on load instead of crashing
+- [ ] A fixed Rule must be a whole number; fractions stay allowed for per-day rates (and the per-day rate of 0 is decided one way or the other)
+- [ ] The service worker cache name cannot be forgotten when a cached file changes (for example derived from the file list or a build step)
+- [ ] Small cleanups in the Kids code: one shared "Kid exists" check in the domain module, one shared open-and-transaction helper in the persistence module, clearer names for the terse domain helpers
 
 **Out of scope:** a version field on stored state (ticket 09), the Home screen and empty tabs (later tickets), and a real-browser check of the load race (already fixed in the working app; the loading and failed screens are worth a quick look on a phone).
