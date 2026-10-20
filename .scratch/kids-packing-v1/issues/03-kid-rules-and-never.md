@@ -2,7 +2,7 @@
 
 **What to build:** A parent can give a Kid their own Rule for an Item (for example more snacks for the youngest), or mark an Item as "never" for that Kid (a potty-trained Kid gets no nappies). The lookup of which Rule applies is tested for the levels that exist so far: a Kid's "never" beats a Kid's own Rule, which beats the Item's default Rule.
 
-**Blocked by:** 02
+**Blocked by:** 02, 12
 
 **Status:** ready-for-agent
 
