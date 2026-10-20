@@ -11,3 +11,4 @@
 - [ ] The full precedence order is tested, including a Kid's "never" beating a Template Override
 - [ ] Archived Items cannot be added to a Template, and existing Templates keep working
 - [ ] Everything persists across a reload
+- [ ] Every behaviour above can be done from the app's screens, not only in the domain module

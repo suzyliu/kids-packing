@@ -11,3 +11,4 @@
 - [ ] Round-trip check: export, wipe, import, and the whole state is equal
 - [ ] Refusals (not JSON, wrong version, missing fields) show a clear message and change nothing
 - [ ] Works with the state shape as it stands when this is picked up; if later tickets change the shape, the version handling covers them
+- [ ] Every behaviour above can be done from the app's screens, not only in the domain module

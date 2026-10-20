@@ -13,3 +13,4 @@
 - [ ] Existing Trips stay unchanged after a Template update; the next Trip from it reflects the update
 - [ ] Update from a blank Trip is refused with a reason; from a Done Trip it is allowed
 - [ ] Tested through the domain module, including the Item that drops out because no Kid needs it
+- [ ] Every behaviour above can be done from the app's screens, not only in the domain module

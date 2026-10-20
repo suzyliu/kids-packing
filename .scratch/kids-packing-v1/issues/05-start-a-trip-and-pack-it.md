@@ -12,3 +12,4 @@
 - [ ] Tick and untick a Line; progress count and struck-through packed Lines
 - [ ] Test: changing a Kid's Rule, a Template or an Item after creation does not change the existing Trip
 - [ ] The Trip and its ticks persist across a reload
+- [ ] Every behaviour above can be done from the app's screens, not only in the domain module

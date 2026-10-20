@@ -11,3 +11,4 @@
 - [ ] Precedence is tested: Kid's "never", then the Kid's own Rule, then the Item default Rule
 - [ ] The Kid screen shows each Kid's own Rules and "never" Items
 - [ ] Everything persists across a reload
+- [ ] Every behaviour above can be done from the app's screens, not only in the domain module

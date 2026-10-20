@@ -12,3 +12,4 @@
 - [ ] A Done Trip refuses ticks, quantity edits, additions, Kid removal and length changes, each with a reason
 - [ ] The behaviours above are tested through the domain module, including the agreement path
 - [ ] Open and Done states persist across a reload
+- [ ] Every behaviour above can be done from the app's screens, not only in the domain module

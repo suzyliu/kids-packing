@@ -14,3 +14,4 @@
 - [ ] Remove a Kid with no packed Lines; refused with a reason when any are packed
 - [ ] Changing a Kid's Rule after the Trip was created does not change its recalculation (tested)
 - [ ] Edits persist across a reload
+- [ ] Every behaviour above can be done from the app's screens, not only in the domain module

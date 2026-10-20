@@ -28,6 +28,7 @@ Tickets are in `.scratch/kids-packing-v1/issues/`, numbered in dependency order.
 - Do exactly one ticket. Do not start the next one.
 - Work test-first (red, green, refactor). Tests go through the one seam: the domain module's "state + action to state" function. Assert on resulting state and refusal messages only, never on internals or the DOM.
 - Keep the domain module pure: no DOM, storage or clock access.
+- A ticket is not done until a parent can do what it describes from the app's screens, not only through the domain module. Build the screen in the same ticket, in the style of the existing screens, and add any new file to the service worker cache (bump its version) so the app still opens offline.
 - Match the existing code and comment style. No new dependencies unless the ticket requires one.
 - Do not change `CONTEXT.md` or the ADR. If the work shows a term or rule is wrong, note it in the ticket file under a "Notes" heading and continue with the closest reading.
 
