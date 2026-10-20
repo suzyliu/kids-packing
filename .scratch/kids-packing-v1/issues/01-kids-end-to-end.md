@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A parent can add a Kid by name, rename them, Archive them and restore them
-- [ ] An Archived Kid is hidden from pickers and restorable
-- [ ] Kids and the rest of the state survive closing the app and a reload
-- [ ] The domain module is tested only through "state + action to state" (refusals return the state unchanged with a reason)
-- [ ] First launch shows a clear empty state
-- [ ] The app still installs and opens offline as the shell did
+- [x] A parent can add a Kid by name, rename them, Archive them and restore them
+- [x] An Archived Kid is hidden from pickers and restorable
+- [x] Kids and the rest of the state survive closing the app and a reload
+- [x] The domain module is tested only through "state + action to state" (refusals return the state unchanged with a reason)
+- [x] First launch shows a clear empty state
+- [x] The app still installs and opens offline as the shell did

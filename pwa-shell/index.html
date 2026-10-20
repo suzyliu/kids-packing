@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#2f6f5e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
-<title>Kids Packing (shell)</title>
+<title>Kids Packing</title>
 <style>
   :root { --bg:#f3f1ec; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e2dfd8; --acc:#2f6f5e; --acc2:#e8f1ee; }
   * { box-sizing:border-box; }
@@ -24,46 +24,113 @@
   nav button.on { color:var(--acc); font-weight:700; }
   .pill { display:inline-block; padding:2px 10px; border-radius:20px; font-size:13px; background:var(--acc2); color:var(--acc); }
   .pill.off { background:#fbe6d8; color:#c2571a; }
+  .row { display:flex; align-items:center; gap:8px; padding:12px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
+  .row .name { flex:1; font-size:17px; }
+  .row.arc .name { color:var(--mute); }
+  .mini { border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:14px; background:var(--card); color:var(--ink); cursor:pointer; min-height:40px; }
+  .add { display:flex; gap:8px; margin-top:12px; }
+  .add input { flex:1; font:16px system-ui,sans-serif; padding:12px; border:1px solid var(--line); border-radius:12px; }
+  .empty { text-align:center; padding:28px 8px; color:var(--mute); }
+  .note { border-radius:12px; padding:10px 14px; margin-bottom:12px; font-size:14px; background:var(--acc2); color:var(--acc); }
+  .note.bad { background:#fbe6d8; color:#c2571a; }
 </style>
 </head>
 <body>
 <header><h1 id="title">Home</h1></header>
 <main id="view"></main>
 <nav id="tabs"></nav>
-<script>
-// Persistence test: a counter kept in localStorage, survives reloads and offline starts.
-const get = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (_) { return d; } };
-const set = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+<script type="module">
+// Thin UI: dispatch actions to the pure domain module and render its state.
+// All domain rules live in domain.js; all storage lives in persistence.js.
+import { initialState, reduce, activeKids } from './domain.js';
+import { loadState, saveState } from './persistence.js';
+
+const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const TABS = ['Home', 'Templates', 'Kids', 'More'];
-let tab = get('tab', 'Home'), deferred = null;
+let S = initialState();
+let tab = 'Kids', deferred = null;
+
+// Load the whole state from the device, then run the app.
+loadState().then(saved => { if (saved) S = saved; render(); }).catch(render);
+
+// Every change goes through the domain module, then is saved whole.
+function dispatch(a) { S = reduce(S, a); saveState(S).catch(() => {}); render(); }
 
 function status() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return { online: navigator.onLine, standalone, sw: 'serviceWorker' in navigator && !!navigator.serviceWorker.controller };
 }
+
+function kidsView() {
+  const active = activeKids(S);
+  const archived = S.kids.filter(k => k.archived);
+  let h = '';
+  if (!S.kids.length) {
+    h += `<div class="card"><div class="empty">No Kids yet.<br>Add the first Kid below so Items can be packed for them.</div></div>`;
+  } else {
+    h += `<div class="card"><b>Kids</b>` + (active.length
+      ? active.map(k => `<div class="row"><span class="name">${esc(k.name)}</span>
+          <button class="mini" data-act="rename" data-id="${k.id}">Rename</button>
+          <button class="mini" data-act="archive" data-id="${k.id}">Archive</button></div>`).join('')
+      : `<div class="empty">Every Kid is Archived.</div>`) + `</div>`;
+    if (archived.length) h += `<div class="card"><b>Archived</b><p class="mute">Hidden from pickers and new Trips; restorable.</p>` +
+      archived.map(k => `<div class="row arc"><span class="name">${esc(k.name)}</span>
+        <button class="mini" data-act="restore" data-id="${k.id}">Restore</button></div>`).join('') + `</div>`;
+  }
+  h += `<div class="add"><input id="kidname" placeholder="Add a Kid by name" autocomplete="off">
+    <button class="btn" data-act="add">Add</button></div>`;
+  return h;
+}
+
+function homeView() {
+  const s = status();
+  return `<div class="card"><b>Installability / offline check</b>
+    <p>Network: <span class="pill ${s.online?'':'off'}">${s.online?'online':'offline'}</span><br>
+    Service worker controlling page: <span class="pill ${s.sw?'':'off'}">${s.sw?'yes':'not yet (reload once)'}</span><br>
+    Running installed: <span class="pill ${s.standalone?'':'off'}">${s.standalone?'yes':'no (browser tab)'}</span></p>
+    ${deferred ? '<button class="btn" id="install">Install app</button>' : ''}</div>
+    <div class="card mute">Kids are real now. Templates and Trips come next.</div>`;
+}
+
 function render() {
   document.getElementById('title').textContent = tab;
   document.getElementById('tabs').innerHTML = TABS.map(t => `<button class="${t===tab?'on':''}" data-t="${t}">${t}</button>`).join('');
-  const s = status(), n = Number(get('taps', 0));
-  let body = '';
-  if (tab === 'Home') {
-    body = `<div class="card"><b>Installability / offline check</b><p class="mute">Shell only. No real features yet.</p>
-      <p>Network: <span class="pill ${s.online?'':'off'}">${s.online?'online':'offline'}</span><br>
-      Service worker controlling page: <span class="pill ${s.sw?'':'off'}">${s.sw?'yes':'not yet (reload once)'}</span><br>
-      Running installed: <span class="pill ${s.standalone?'':'off'}">${s.standalone?'yes':'no (browser tab)'}</span></p>
-      ${deferred ? '<button class="btn" id="install">Install app</button>' : ''}</div>
-      <div class="card"><b>Storage check</b><p class="mute">Tap, close the app, go offline, reopen. The number should still be there.</p>
-      <p style="font-size:28px;margin:6px 0">${n}</p><button class="btn ghost" id="tap">+1</button></div>`;
-  } else {
-    body = `<div class="card mute">${tab} (stub)</div>`;
-  }
+  let body = S.message ? `<div class="note ${S.refusal?'bad':''}">${esc(S.message)}</div>` : '';
+  if (tab === 'Kids') body += kidsView();
+  else if (tab === 'Home') body += homeView();
+  else body += `<div class="card mute">${tab} (coming soon)</div>`;
   document.getElementById('view').innerHTML = body;
+  const input = document.getElementById('kidname');
+  if (input) input.focus();
 }
+
+function addKid() {
+  const input = document.getElementById('kidname');
+  dispatch({ type: 'addKid', name: input ? input.value : '' });
+}
+
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-t]');
-  if (t) { tab = t.dataset.t; set('tab', tab); render(); }
-  if (e.target.id === 'tap') { set('taps', Number(get('taps', 0)) + 1); render(); }
-  if (e.target.id === 'install' && deferred) { deferred.prompt(); deferred = null; render(); }
+  if (t) { tab = t.dataset.t; render(); return; }
+  if (e.target.id === 'install' && deferred) { deferred.prompt(); deferred = null; render(); return; }
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const id = b.dataset.id;
+  switch (b.dataset.act) {
+    case 'add': addKid(); break;
+    case 'archive': dispatch({ type: 'archiveKid', kidId: id }); break;
+    case 'restore': dispatch({ type: 'restoreKid', kidId: id }); break;
+    case 'rename': {
+      const k = S.kids.find(x => x.id === id);
+      const name = prompt('Rename Kid', k ? k.name : '');
+      if (name !== null) dispatch({ type: 'renameKid', kidId: id, name });
+      break;
+    }
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'kidname') addKid();
 });
 addEventListener('online', render); addEventListener('offline', render);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; render(); });
