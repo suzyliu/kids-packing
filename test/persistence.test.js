@@ -28,6 +28,17 @@ test('a state with Kids, including an Archived Kid, survives a save and reload u
   assert.deepEqual(await loadState(), s);
 });
 
+test('a state with Catalog Items, including an Archived Item, survives a save and reload unchanged', async () => {
+  const withItems = run(
+    { type: 'addCatalogItem', name: 'Nappies', scope: 'perKid', rule: { type: 'perDay', rate: 6 } },
+    { type: 'addCatalogItem', name: 'Sunscreen', scope: 'shared', rule: { type: 'fixed', n: 1 } },
+  );
+  const s = reduce(withItems, { type: 'archiveItem', itemId: withItems.catalog[1].id });
+  assert.equal(s.catalog[1].archived, true);
+  await saveState(s);
+  assert.deepEqual(await loadState(), s);
+});
+
 test('saving replaces the whole previous state', async () => {
   await saveState(run({ type: 'addKid', name: 'Leo' }));
   const later = run({ type: 'addKid', name: 'Mia' });

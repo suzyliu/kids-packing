@@ -23,9 +23,28 @@ export function initialState() {
 }
 
 const kid = (s, id) => s.kids.find(k => k.id === id);
+const item = (s, id) => s.catalog.find(i => i.id === id);
 
 // Active Kids only: Archived Kids are hidden from pickers and new Trips.
 export const activeKids = s => s.kids.filter(k => !k.archived);
+
+// Active Catalog Items only: Archived Items are hidden from pickers and new Trips.
+export const activeItems = s => s.catalog.filter(i => !i.archived);
+
+// A Rule is either a fixed number or a number per day. A scope is either per
+// Kid or shared.
+const validRule = r =>
+  !!r && ((r.type === 'fixed' && isCount(r.n)) || (r.type === 'perDay' && isCount(r.rate)));
+const isCount = n => typeof n === 'number' && isFinite(n) && n >= 0;
+const validScope = scope => scope === 'perKid' || scope === 'shared';
+
+// How many of an Item to pack for a Rule at a Trip length in days. A fixed Rule
+// ignores length; a per-day Rule scales by days and rounds up, with a small
+// epsilon so a product that lands on a whole number is not pushed up by float
+// noise.
+export function quantityForRule(rule, days) {
+  return rule.type === 'fixed' ? rule.n : Math.ceil(rule.rate * days - 1e-9);
+}
 
 function fail(s, msg) { s.message = 'Refused: ' + msg; s.refusal = true; return s; }
 function ok(s, msg)   { s.message = msg; s.refusal = false; return s; }
@@ -61,6 +80,48 @@ export function reduce(prev, a) {
       if (!k.archived) return fail(s, k.name + ' is not Archived.');
       k.archived = false;
       return ok(s, k.name + ' is restored.');
+    }
+    case 'addCatalogItem': {
+      const name = (a.name || '').trim();
+      if (!name) return fail(s, 'an Item needs a name.');
+      if (!validScope(a.scope)) return fail(s, "an Item's scope must be per Kid or shared.");
+      if (!validRule(a.rule)) return fail(s, 'an Item needs a default Rule (a fixed number or a number per day).');
+      s.catalog.push({ id: 'i' + (s.seq++), name, scope: a.scope, rule: clone(a.rule), archived: false });
+      return ok(s, 'Added ' + name + '.');
+    }
+    case 'editCatalogItem': {
+      const it = item(s, a.itemId);
+      if (!it) return fail(s, 'that Item does not exist.');
+      // Only the provided fields change. Changing scope affects Templates and
+      // future Trips only; an existing Trip carries its own copy (ADR 0001).
+      if (a.name !== undefined) {
+        const name = (a.name || '').trim();
+        if (!name) return fail(s, 'an Item needs a name.');
+        it.name = name;
+      }
+      if (a.scope !== undefined) {
+        if (!validScope(a.scope)) return fail(s, "an Item's scope must be per Kid or shared.");
+        it.scope = a.scope;
+      }
+      if (a.rule !== undefined) {
+        if (!validRule(a.rule)) return fail(s, 'an Item needs a default Rule (a fixed number or a number per day).');
+        it.rule = clone(a.rule);
+      }
+      return ok(s, 'Updated ' + it.name + '.');
+    }
+    case 'archiveItem': {
+      const it = item(s, a.itemId);
+      if (!it) return fail(s, 'that Item does not exist.');
+      if (it.archived) return fail(s, it.name + ' is already Archived.');
+      it.archived = true;
+      return ok(s, it.name + ' is Archived: hidden from pickers and new Trips; existing Templates and Trips keep working.');
+    }
+    case 'restoreItem': {
+      const it = item(s, a.itemId);
+      if (!it) return fail(s, 'that Item does not exist.');
+      if (!it.archived) return fail(s, it.name + ' is not Archived.');
+      it.archived = false;
+      return ok(s, it.name + ' is restored.');
     }
   }
   return s;
