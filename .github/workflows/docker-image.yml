@@ -9,7 +9,7 @@ on:
 jobs:
 
   build:
-
+    if: false # pause the workflow for now
     runs-on: ubuntu-latest
 
     steps:
